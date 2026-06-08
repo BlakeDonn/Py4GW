@@ -16,9 +16,18 @@ CANONICAL_STEP_TYPES: tuple[str, ...] = (
     "inventory",
     "map",
     "party",
+    "quest_gate",
     "route",
     "wait",
 )
+
+# Blackboard key a ``quest_gate`` step writes its chosen jump target (a PLAIN
+# recipe step name, NOT a phase/step-indexed planner name) onto. The runner
+# reads this each tick, resolves the plain name to a full planner step name, and
+# fires the existing named-step restart. Kept distinct from
+# ``restart_step_name_request`` (which expects an already-resolved planner name
+# and is owned by DeathResyncService) so the two never collide.
+MODULAR_JUMP_REQUEST_KEY = "modular_jump_request"
 
 DEFAULT_ROUTE_TOLERANCE = 300.0
 
@@ -467,12 +476,130 @@ def _build_wait(step: dict[str, Any], _context: JsonBTCompilerContext) -> Behavi
     return BT.Player.Wait(_int(step.get("ms", step.get("duration_ms")), 0), log=_bool(step.get("log"), False))
 
 
+def _build_quest_gate(step: dict[str, Any], context: JsonBTCompilerContext) -> BehaviorTree:
+    """Conditional forward/backward jump keyed on a quest's log state.
+
+    Schema::
+
+        {"type": "quest_gate", "quest_id": 810,
+         "if_active": "<step name>",
+         "if_completed": "<step name>",
+         "if_absent": "<step name>"}
+
+    Each branch target is the PLAIN ``name`` of another recipe step (the same
+    string you put in that step's ``"name"`` field). At tick time this scans the
+    quest log for ``quest_id`` and classifies it:
+
+      * ACTIVE    = present in the log AND not completed
+      * COMPLETED = present in the log AND completed
+      * ABSENT    = not present in the log at all
+
+    It then writes the matching branch's target step name onto the shared
+    blackboard (``MODULAR_JUMP_REQUEST_KEY``); the runner resolves that plain
+    name to the full planner step name and restarts the planner there, so a
+    target LATER in the recipe is a forward skip and an EARLIER one is a rewind.
+    An omitted / blank branch target means "no jump" — the node falls through
+    and the recipe simply continues with the next step.
+
+    The whole node is a single ActionNode that ALWAYS returns SUCCESS. Every code
+    path is wrapped so a fault (bad quest API, missing blackboard, malformed
+    target) can never crash the tree — it just falls through to the next step.
+    """
+    quest_id = _int(step.get("quest_id", step.get("id")), 0)
+    if_active = _optional_str(step.get("if_active"))
+    if_completed = _optional_str(step.get("if_completed"))
+    if_absent = _optional_str(step.get("if_absent"))
+    log = _bool(step.get("log"), False)
+    recipe_name = context.recipe_name
+
+    def _resolve_state() -> str:
+        """Return 'active' | 'completed' | 'absent' for ``quest_id``.
+
+        Prefers the WorldContext quest log (quest_id + is_completed); falls back
+        to the PyQuest accessors (GetQuestLogIds + IsQuestCompleted) if the
+        WorldContext read is unavailable. Any failure surfaces as 'absent' so a
+        broken read can never wrongly claim a quest is active/completed.
+        """
+        # Primary: WorldContext quest log -> QuestStruct(quest_id, is_completed).
+        try:
+            from Py4GWCoreLib.native_src.context.WorldContext import WorldContext
+
+            world = WorldContext.get_context()
+            quest_log = world.quest_log if world is not None else None
+            if quest_log:
+                for quest in quest_log:
+                    if int(getattr(quest, "quest_id", -1)) == int(quest_id):
+                        completed = bool(getattr(quest, "is_completed", False))
+                        return "completed" if completed else "active"
+                return "absent"
+        except Exception:
+            pass
+        # Fallback: PyQuest-backed Quest accessors used elsewhere in this lib.
+        try:
+            from Py4GWCoreLib.Quest import Quest
+
+            log_ids = [int(qid) for qid in (Quest.GetQuestLogIds() or [])]
+            if int(quest_id) in log_ids:
+                try:
+                    completed = bool(Quest.IsQuestCompleted(int(quest_id)))
+                except Exception:
+                    completed = False
+                return "completed" if completed else "active"
+        except Exception:
+            pass
+        return "absent"
+
+    def _gate(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        try:
+            state = _resolve_state()
+            target = {
+                "active": if_active,
+                "completed": if_completed,
+                "absent": if_absent,
+            }.get(state)
+            if target:
+                try:
+                    node.blackboard[MODULAR_JUMP_REQUEST_KEY] = str(target)
+                except Exception:
+                    pass
+                if log:
+                    _log_quest_gate(recipe_name, quest_id, state, str(target))
+            elif log:
+                _log_quest_gate(recipe_name, quest_id, state, None)
+        except Exception as exc:  # never crash the tree
+            if log:
+                try:
+                    _log_quest_gate(recipe_name, quest_id, f"error:{type(exc).__name__}", None)
+                except Exception:
+                    pass
+        return BehaviorTree.NodeState.SUCCESS
+
+    return BehaviorTree(
+        BehaviorTree.ActionNode(name=f"QuestGate::{quest_id}", action_fn=_gate)
+    )
+
+
+def _log_quest_gate(recipe_name: str, quest_id: int, state: str, target: str | None) -> None:
+    try:
+        from Py4GWCoreLib import Console
+        from Py4GWCoreLib import ConsoleLog
+
+        if target:
+            message = f"QuestGate quest_id={int(quest_id)} state={state} -> jump to {target!r}."
+        else:
+            message = f"QuestGate quest_id={int(quest_id)} state={state} -> no branch; continuing."
+        ConsoleLog(str(recipe_name) or "Modular", message, Console.MessageType.Info)
+    except Exception:
+        pass
+
+
 _BUILDERS: dict[str, StepBuilder] = {
     "behavior": _build_behavior,
     "interact": _build_interact,
     "inventory": _build_inventory,
     "map": _build_map,
     "party": _build_party,
+    "quest_gate": _build_quest_gate,
     "route": _build_route,
     "wait": _build_wait,
 }

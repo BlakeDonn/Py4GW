@@ -13,6 +13,7 @@ from typing import Sequence
 from Py4GWCoreLib.BottingTree import BottingTree
 from Py4GWCoreLib.py4gwcorelib_src.BehaviorTree import BehaviorTree
 
+from .json_bt_compiler import MODULAR_JUMP_REQUEST_KEY
 from .json_bt_compiler import CompiledRecipeStep
 from .json_bt_compiler import RecipeStepMetadata
 from .json_bt_compiler import compile_recipe_step_to_bt
@@ -196,6 +197,22 @@ class BTRecipeRunner:
         # leaves every node byte-for-byte unchanged. Guarded so a malformed
         # options block can never break the runner.
         self._pause_timeouts_in_combat = self._read_pause_timeouts_option()
+        # GATED, default OFF: when the recipe sets options.loop_to_step to a step
+        # name, the runner restarts the planner from that step each time the
+        # planner finishes (instead of stopping), so the recipe repeats forever.
+        # Absent/empty leaves the finish-and-stop behavior byte-for-byte
+        # unchanged. Guarded so a malformed options block can never break the
+        # runner.
+        self._loop_to_step = self._read_loop_to_step_option()
+        # Plain recipe step name -> full planner step name (e.g. "Branch Start"
+        # -> "01.005 Branch Start"). Lets quest_gate / loop_to_step reference a
+        # step by its bare ``name`` instead of the index-prefixed planner name.
+        # First occurrence wins if two steps share a title.
+        self._planner_name_by_title: dict[str, str] = {}
+        for _step in self._runtime_steps:
+            _title = str(_step.metadata.title)
+            if _title and _title not in self._planner_name_by_title:
+                self._planner_name_by_title[_title] = _step.planner_step_name
         self._install_planner_steps(reset=True)
         self._install_optional_services()
         self._apply_runtime_blackboard()
@@ -224,6 +241,105 @@ class BTRecipeRunner:
             return bool(options.get("pause_timeouts_in_combat", False))
         except Exception as exc:
             self._debug(f"pause_timeouts_in_combat read skipped: {type(exc).__name__}: {exc}")
+            return False
+
+    def _read_loop_to_step_option(self) -> str:
+        """Read the GATED ``options.loop_to_step`` step name from the recipe.
+
+        Default OFF: returns ``""`` if there are no specs, the recipe can't be
+        loaded, there is no ``options`` block, or the key is absent/blank. A
+        non-empty result is the PLAIN step name the planner restarts from each
+        time it finishes. Fully guarded — a fault here must never break runner
+        construction, and an empty result simply leaves the finish-and-stop
+        behavior unchanged.
+        """
+        try:
+            if not self._specs:
+                return ""
+            recipe = load_recipe(_recipe_path(self._specs[self._start_index]))
+            options = recipe.get("options") if isinstance(recipe, dict) else None
+            if not isinstance(options, dict):
+                return ""
+            value = options.get("loop_to_step")
+            return str(value).strip() if value is not None else ""
+        except Exception as exc:
+            self._debug(f"loop_to_step read skipped: {type(exc).__name__}: {exc}")
+            return ""
+
+    def _resolve_planner_step_name(self, requested: str) -> str | None:
+        """Resolve a jump target to a full planner step name, or None.
+
+        Accepts either a PLAIN recipe step name (its ``name`` field, e.g.
+        ``"Branch Start"``) or an already-prefixed planner name (e.g.
+        ``"01.005 Branch Start"``). Returns the matching planner step name, or
+        None if it matches no step. Fully guarded.
+        """
+        try:
+            name = str(requested or "").strip()
+            if not name:
+                return None
+            if name in self._step_by_name:
+                return name
+            return self._planner_name_by_title.get(name)
+        except Exception:
+            return None
+
+    def _process_modular_jump_request(self) -> None:
+        """Resolve and fire a ``quest_gate`` jump request, if one was set.
+
+        A ``quest_gate`` step writes a PLAIN target step name onto the shared
+        blackboard under ``MODULAR_JUMP_REQUEST_KEY``. Here (after the tick) we
+        consume it, resolve it to a full planner step name, and hand it to the
+        existing named-step restart (forward or back). Unresolvable / blank
+        requests are dropped. Fully guarded so a fault can never break the run.
+        """
+        try:
+            requested = str(
+                self._botting_tree.GetBlackboardValue(MODULAR_JUMP_REQUEST_KEY, "") or ""
+            )
+            if not requested:
+                return
+            self._botting_tree.ClearBlackboardValue(MODULAR_JUMP_REQUEST_KEY)
+            resolved = self._resolve_planner_step_name(requested)
+            if not resolved:
+                self._debug(
+                    f"quest_gate jump target {requested!r} matched no step; ignored."
+                )
+                return
+            self._debug(f"quest_gate jump to {resolved!r} (from {requested!r}).")
+            self._botting_tree.RestartFromNamedPlannerStep(resolved, auto_start=True)
+            self._apply_runtime_blackboard()
+        except Exception as exc:
+            self._debug(f"quest_gate jump skipped: {type(exc).__name__}: {exc}")
+
+    def _maybe_loop_to_step(self) -> bool:
+        """Restart the planner from ``loop_to_step`` when it has just finished.
+
+        Returns True if a loop restart was fired. OFF by default: with no
+        ``options.loop_to_step`` set this is a no-op and the planner stays
+        stopped (unchanged finish behavior). Only fires on a clean
+        completion (``PLANNER: Completed``), never on a failure. Fully guarded.
+        """
+        try:
+            if not self._loop_to_step:
+                return False
+            if self._botting_tree.IsStarted():
+                return False
+            status = str(self._botting_tree.GetBlackboardValue("PLANNER_STATUS", "") or "")
+            if status != "PLANNER: Completed":
+                return False
+            resolved = self._resolve_planner_step_name(self._loop_to_step)
+            if not resolved:
+                self._debug(
+                    f"loop_to_step target {self._loop_to_step!r} matched no step; not looping."
+                )
+                return False
+            self._debug(f"loop_to_step: restarting planner from {resolved!r}.")
+            self._botting_tree.RestartFromNamedPlannerStep(resolved, auto_start=True)
+            self._apply_runtime_blackboard()
+            return True
+        except Exception as exc:
+            self._debug(f"loop_to_step skipped: {type(exc).__name__}: {exc}")
             return False
 
     def _apply_runtime_blackboard(self) -> None:
@@ -300,11 +416,20 @@ class BTRecipeRunner:
             raise
         self._debug_progress()
         self._debug_state()
+        # Consume a quest_gate jump request (forward or back) before judging
+        # completion: a successful jump re-starts the planner, so IsStarted()
+        # below is True again and the run continues from the branch target.
+        self._process_modular_jump_request()
         if not self._botting_tree.IsStarted():
             status = str(self._botting_tree.GetBlackboardValue("PLANNER_STATUS", "") or "")
             if status == "PLANNER: Failed":
                 self._debug(f"Planner failed. {self.debug_snapshot()}")
             elif status == "PLANNER: Completed":
+                # GATED: when options.loop_to_step is set, restart from that step
+                # instead of stopping, so the recipe repeats forever. Off by
+                # default -> falls through to the unchanged completion log.
+                if self._maybe_loop_to_step():
+                    return
                 self._debug("Completed all recipes.")
 
     def get_current_step_name(self) -> str:
