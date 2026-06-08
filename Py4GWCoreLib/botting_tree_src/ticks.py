@@ -153,7 +153,15 @@ class BottingTreeTicksMixin:
         bb['headless_heroai_cached_data'] = self.headless_heroai.cached_data
         bb['USER_INTERRUPT_ACTIVE'] = self.headless_heroai.IsUserInterrupting()
         bb['LOOTING_ACTIVE'] = self.headless_heroai.IsLootingActive()
-        bb['PAUSE_MOVEMENT'] = bool(bb['LOOTING_ACTIVE'] or bb['USER_INTERRUPT_ACTIVE'])
+        # PAUSE_MOVEMENT is recomputed every tick, so it must also honor the locked-chest opener's
+        # ownership flag. That flag persists for the whole open (set on commit, cleared on release),
+        # so the route's Move node stays paused instead of being tugged toward its next waypoint.
+        bb['PAUSE_MOVEMENT'] = bool(
+            bb['LOOTING_ACTIVE']
+            or bb['USER_INTERRUPT_ACTIVE']
+            or bb.get('locked_chest_service_active', False)
+            or bb.get('res_wait_active', False)
+        )
         bb['HEROAI_BUILD_CONTRACT'] = self.headless_heroai.GetBuildContractName()
 
         combat_active = bool(self.headless_heroai.cached_data.IsHeadlessCombatPauseActive())

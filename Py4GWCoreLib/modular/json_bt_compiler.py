@@ -271,10 +271,14 @@ def _build_route(step: dict[str, Any], _context: JsonBTCompilerContext) -> Behav
         return _route_to_target_tree(step, _context)
     points = _points(step)
     if mode == "kill":
+        until_clear = _bool(step.get("until_clear"), False)
         return BT.Movement.MoveAndKillPath(
             pos=points,
             clear_area_radius=_float(step.get("clear_area_radius", step.get("range")), 2500.0),
             pause_on_combat=pause_on_combat,
+            until_clear=until_clear,
+            until_clear_range=_float(step.get("until_clear_range"), 1200.0),
+            until_clear_settle_ms=_int(step.get("until_clear_settle_ms"), 2000),
         )
     return BT.Movement.MovePath(
         pos=points,
@@ -319,6 +323,31 @@ def _build_interact(step: dict[str, Any], context: JsonBTCompilerContext) -> Beh
     raise RecipeCompileError(f"Recipe {context.recipe_name!r} has unsupported interact action {action!r}.")
 
 
+def _maybe_leave_party_tree(step: dict[str, Any]) -> BehaviorTree:
+    """Leave party before travel ONLY when solo (multibox keep-party guard).
+
+    Travel normally disbands the party so a single-account bot can map cleanly.
+    In a multibox party (2+ human players) the leader's map-travel carries the
+    whole party along, so leaving would drop the group. Honor an explicit
+    ``"leave_party": false`` on the step to never leave; skip-on-error favors
+    keeping the party intact.
+    """
+    leave_flag = _bool(step.get("leave_party"), True)
+
+    def _maybe_leave() -> BehaviorTree.NodeState:
+        if leave_flag:
+            try:
+                from Py4GWCoreLib import Party
+
+                if int(Party.GetPlayerCount() or 1) <= 1:
+                    Party.LeaveParty()
+            except Exception:
+                pass
+        return BehaviorTree.NodeState.SUCCESS
+
+    return _action_tree("MapTravel::MaybeLeaveParty", _maybe_leave)
+
+
 def _build_map(step: dict[str, Any], context: JsonBTCompilerContext) -> BehaviorTree:
     action = _choice(step, "action", "travel")
     if action == "travel":
@@ -326,7 +355,7 @@ def _build_map(step: dict[str, Any], context: JsonBTCompilerContext) -> Behavior
         return _sequence(
             "MapTravel",
             [
-                BT.Party.LeaveParty(log=log),
+                _maybe_leave_party_tree(step),
                 BT.Map.TravelToOutpost(
                     outpost_id=_int(step.get("target_map_id", step.get("map_id")), 0),
                     outpost_name=_text(step, "target_map_name", ""),
@@ -353,6 +382,31 @@ def _build_map(step: dict[str, Any], context: JsonBTCompilerContext) -> Behavior
     raise RecipeCompileError(f"Recipe {context.recipe_name!r} has unsupported map action {action!r}.")
 
 
+def _set_hard_mode(step: dict[str, Any]) -> BehaviorTree:
+    """Switch the party to Hard Mode while in an outpost. No-op if HM is already
+    on or not unlocked for the account. Always resolves to SUCCESS (after a short
+    bounded wait for the toggle to take effect) so the recipe never hangs here."""
+    state = {"ticks": 0}
+
+    def _run() -> BehaviorTree.NodeState:
+        try:
+            from Py4GWCoreLib import Party
+
+            if Party.IsHardMode():
+                return BehaviorTree.NodeState.SUCCESS
+            if not Party.IsHardModeUnlocked():
+                return BehaviorTree.NodeState.SUCCESS
+            Party.SetHardMode()
+            state["ticks"] += 1
+            if state["ticks"] >= 200:
+                return BehaviorTree.NodeState.SUCCESS
+            return BehaviorTree.NodeState.RUNNING
+        except Exception:
+            return BehaviorTree.NodeState.SUCCESS
+
+    return _action_tree("Party::SetHardMode", _run)
+
+
 def _build_party(step: dict[str, Any], context: JsonBTCompilerContext) -> BehaviorTree:
     action = _choice(step, "action", "")
     log = _bool(step.get("log"), False)
@@ -374,6 +428,8 @@ def _build_party(step: dict[str, Any], context: JsonBTCompilerContext) -> Behavi
         return BT.Party.Resign(log=log)
     if action == "abandon_quest":
         return BT.Party.AbandonQuest(_int(step.get("quest_id", step.get("id")), 0), log=log)
+    if action == "set_hard_mode":
+        return _set_hard_mode(step)
     raise RecipeCompileError(f"Recipe {context.recipe_name!r} has unsupported party action {action!r}.")
 
 

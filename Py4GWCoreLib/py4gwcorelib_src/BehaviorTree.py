@@ -1532,7 +1532,8 @@ class BehaviorTree:
         def __init__(self, condition_fn,
                     throttle_interval_ms: int = 100,
                     timeout_ms: int = 0,
-                    name: str = "WaitUntilNode"):
+                    name: str = "WaitUntilNode",
+                    pause_timeout_when_blocked: bool = False):
 
             super().__init__(
                 name=name,
@@ -1545,6 +1546,12 @@ class BehaviorTree:
             self.condition_fn = condition_fn
             self.interval_ms = throttle_interval_ms
             self.timeout_ms = timeout_ms
+            # GATED, default OFF. Only nodes explicitly opting in (the modular
+            # WaitForMapLoad node) set this True; every other WaitUntilNode keeps
+            # the unchanged default and is byte-for-byte identical. Even when True
+            # it does nothing unless the shared blackboard flag
+            # ``pause_timeouts_in_combat`` is also set.
+            self.pause_timeout_when_blocked = bool(pause_timeout_when_blocked)
 
             try:
                 sig = inspect.signature(condition_fn)
@@ -1554,6 +1561,31 @@ class BehaviorTree:
 
             self._start_time_ms = None
             self._last_check_time_ms = None
+            self._last_tick_ms = None
+
+        def _is_blocked_for_timeout_pause(self) -> bool:
+            """GATED check: should this tick NOT count against the timeout budget?
+
+            True only when this node opted in (``pause_timeout_when_blocked``),
+            the shared blackboard gate ``pause_timeouts_in_combat`` is set, AND
+            the player currently CANNOT move (COMBAT_ACTIVE, knocked down, or
+            dead). Fully guarded so a fault always falls back to the unchanged
+            timeout behavior (returns False → frame counts normally).
+            """
+            try:
+                if not self.pause_timeout_when_blocked:
+                    return False
+                bb = getattr(self, "blackboard", None)
+                if not isinstance(bb, dict):
+                    return False
+                if not bool(bb.get("pause_timeouts_in_combat", False)):
+                    return False
+                if bool(bb.get("COMBAT_ACTIVE", False)):
+                    return True
+                from ..routines_src.Checks import Checks
+                return bool(Checks.Player.IsKnockedDown() or Checks.Player.IsDead())
+            except Exception:
+                return False
 
         def _tick_impl(self) -> BehaviorTree.NodeState:
             now = Utils.GetBaseTimestamp()
@@ -1562,7 +1594,18 @@ class BehaviorTree:
             if self._start_time_ms is None:
                 self._start_time_ms = now
                 self._last_check_time_ms = 0
+                self._last_tick_ms = now
                 #ConsoleLog("WaitUntilNode", f"[{self.name}] Init start_time={self._start_time_ms}", log=True)
+
+            # --- GATED TIMEOUT PAUSE (default OFF) ---
+            # While the player can't move (and only when opted in + gate set),
+            # push the timeout deadline forward by the time elapsed since the last
+            # tick so blocked time never accrues against the budget. With the gate
+            # off this branch is skipped and the timeout below is unchanged.
+            if self._is_blocked_for_timeout_pause():
+                if self._last_tick_ms is not None and self._start_time_ms is not None:
+                    self._start_time_ms += max(0, now - self._last_tick_ms)
+            self._last_tick_ms = now
 
             # --- TIMEOUT ---
             if self.timeout_ms > 0 and (now - self._start_time_ms) >= self.timeout_ms:
@@ -1629,6 +1672,7 @@ class BehaviorTree:
             super().reset()
             self._start_time_ms = None
             self._last_check_time_ms = None
+            self._last_tick_ms = None
 
 
     # --------------------------------------------------------

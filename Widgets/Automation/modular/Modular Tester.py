@@ -2,18 +2,26 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import PyImGui
 
+from Py4GWCoreLib import Agent
 from Py4GWCoreLib import Console
 from Py4GWCoreLib import ConsoleLog
+from Py4GWCoreLib import Map
+from Py4GWCoreLib import Party
+from Py4GWCoreLib import Player
 from Py4GWCoreLib.botting_tree_src.ui import BottingTreeUIMovePathMixin
 from Py4GWCoreLib.modular import BTRecipeRunner
 from Py4GWCoreLib.modular import RecipeSpec
 from Py4GWCoreLib.modular.paths import modular_data_root
+from Py4GWCoreLib.modular.paths import modular_logs_root
 from Py4GWCoreLib.modular.widget_runtime import guarded_widget_main
 
 
@@ -64,6 +72,413 @@ _draw_move_path_labels = False
 _draw_move_path_thickness = 4.0
 _draw_move_waypoint_radius = 15.0
 _draw_move_current_waypoint_radius = 20.0
+
+# --- live state logger (added for run observability: map / XY / HP / dead) ---
+_state_log_fh = None
+_state_log_last = 0.0
+_state_log_interval = 0.5
+_state_log_prev_running = False
+_state_log_prev_heroes = None
+_state_log_prev_dead = False
+_dialog_log_prev = None
+_dialog_log_last = 0.0
+_pos_log_prev = None
+_pos_log_last = 0.0
+
+# --- rich run telemetry (ADDITIVE; coexists with the state logger above) -----
+# Pure recorder lives in scripts/ecto_bot; this is the thin runtime adapter.
+# Guarded so a missing package or any fault just no-ops telemetry without
+# touching the existing logger or the bot run.
+_telemetry = None          # RunTelemetry instance while a run is active
+_telemetry_fh = None       # the <ts>_telemetry.jsonl file handle
+_telemetry_frame = 0
+_RunTelemetry = None
+_collect_snapshot = None
+try:
+    _scripts_dir = os.path.normpath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "..", "scripts")
+    )
+    if not os.path.isdir(_scripts_dir):
+        # fall back to the known repo layout (fresh/ is a sibling of scripts/)
+        _scripts_dir = r"C:\Users\17274\code\py4gw\scripts"
+    if os.path.isdir(_scripts_dir) and _scripts_dir not in sys.path:
+        sys.path.insert(0, _scripts_dir)
+    from ecto_bot.telemetry import RunTelemetry as _RunTelemetry
+    from ecto_bot.telemetry_collect import collect_snapshot as _collect_snapshot
+except Exception:
+    _RunTelemetry = None
+    _collect_snapshot = None
+
+
+def _telemetry_open(recipe: str) -> None:
+    """Open the telemetry JSONL and construct the pure recorder. Never raises."""
+    global _telemetry, _telemetry_fh, _telemetry_frame
+    _telemetry_close()
+    _telemetry_frame = 0
+    if _RunTelemetry is None or _collect_snapshot is None:
+        return
+    try:
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        path = os.path.join(root, time.strftime("%Y%m%d_%H%M%S") + "_telemetry.jsonl")
+        _telemetry_fh = open(path, "a", encoding="utf-8")
+
+        def _write_line(line: str) -> None:
+            fh = _telemetry_fh
+            if fh is None:
+                return
+            try:
+                fh.write(line + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            except Exception:
+                pass
+
+        _telemetry = _RunTelemetry(write_line=_write_line, clock=time.time)
+    except Exception:
+        _telemetry = None
+        try:
+            if _telemetry_fh is not None:
+                _telemetry_fh.close()
+        except Exception:
+            pass
+        _telemetry_fh = None
+
+
+def _telemetry_sample() -> None:
+    """Collect a live snapshot and feed the recorder. Never raises."""
+    global _telemetry_frame
+    if _telemetry is None or _collect_snapshot is None:
+        return
+    try:
+        _telemetry_frame += 1
+        snap = _collect_snapshot(_runner, _telemetry_frame)
+        _telemetry.record(snap)
+    except Exception:
+        pass
+
+
+def _telemetry_close(reason: str = "") -> None:
+    """Emit the closing summary + close the file. Never raises."""
+    global _telemetry, _telemetry_fh
+    if _telemetry is not None:
+        try:
+            _telemetry.close(reason or "closed")
+        except Exception:
+            pass
+    _telemetry = None
+    if _telemetry_fh is not None:
+        try:
+            _telemetry_fh.close()
+        except Exception:
+            pass
+    _telemetry_fh = None
+
+
+# --- in-game Console mirror (tee every Console.Log to a JSONL file) -----------
+# The in-game Console/chatbox messages ("[Move] Movement failed: ...",
+# "BottingTree Planner tree failed." etc.) all funnel through the native
+# Py4GW.Console.Log(sender, message, message_type). The Python wrapper
+# ConsoleLog (used by movement's _log/_fail_log) and the direct
+# Py4GW.Console.Log(...) calls (the planner-tree result in
+# botting_tree_src/ticks.py) BOTH resolve `.Log` on the live Console object at
+# call time, so replacing that one attribute tees every message offline while
+# still forwarding to the real Console. No caller caches `.Log` as a bare local,
+# so the monkeypatch is universal.
+_console_tee_installed = False
+_CONSOLE_TEE_SENTINEL = "_py4gw_console_tee_original"
+
+# Readable names for the native Console.MessageType members (matches the
+# int->name mapping in py4gwcorelib_src/Console.py). Used when a logged type has
+# no usable .name attribute.
+_CONSOLE_TYPE_NAMES = {
+    0: "Info",
+    1: "Warning",
+    2: "Error",
+    3: "Debug",
+    4: "Success",
+    5: "Performance",
+    6: "Notice",
+}
+
+
+def _console_log_path() -> str:
+    return os.path.join(modular_logs_root(), "console_log.jsonl")
+
+
+def _console_type_name(message_type: object) -> object:
+    """Best-effort readable name for a Console.MessageType value; never raises."""
+    try:
+        name = getattr(message_type, "name", None)
+        if isinstance(name, str) and name:
+            return name
+    except Exception:
+        pass
+    try:
+        as_int = int(message_type)  # type: ignore[arg-type]
+        return _CONSOLE_TYPE_NAMES.get(as_int, as_int)
+    except Exception:
+        pass
+    try:
+        return str(message_type)
+    except Exception:
+        return None
+
+
+def _console_tee_write(sender: object, message: object, message_type: object) -> None:
+    """Append one JSON line for a Console message. Never raises."""
+    try:
+        record = {
+            "t": time.strftime("%H:%M:%S"),
+            "sender": str(sender),
+            "message": str(message),
+            "type": _console_type_name(message_type),
+        }
+        path = _console_log_path()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=False) + "\n")
+            handle.flush()
+            try:
+                os.fsync(handle.fileno())
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _install_console_tee() -> None:
+    """Wrap Console.Log once so every message is mirrored to console_log.jsonl.
+
+    Guarded by a module-level sentinel AND an attribute marker on Console so a
+    widget hot-reload (which re-runs this module but keeps the same native
+    Console object) can never stack the patch. Wholly wrapped in try/except so a
+    failure here can never break the game or the in-game Console.
+    """
+    global _console_tee_installed
+    if _console_tee_installed:
+        return
+    try:
+        original = getattr(Console, "Log", None)
+        if not callable(original):
+            return
+        # Already patched in a prior load of this module? Don't double-wrap.
+        if getattr(Console, _CONSOLE_TEE_SENTINEL, None) is not None:
+            _console_tee_installed = True
+            return
+
+        def _tee_log(sender, message, message_type=None, *args, **kwargs):
+            _console_tee_write(sender, message, message_type)
+            return original(sender, message, message_type, *args, **kwargs)
+
+        try:
+            setattr(Console, _CONSOLE_TEE_SENTINEL, original)
+            setattr(Console, "Log", _tee_log)
+        except Exception:
+            # Native object may reject attribute assignment; leave Console as-is.
+            return
+        _console_tee_installed = True
+    except Exception:
+        # Any unexpected failure: leave the real Console untouched.
+        pass
+
+
+def _state_log_write(obj: dict) -> None:
+    if _state_log_fh is None:
+        return
+    try:
+        _state_log_fh.write(json.dumps(obj) + "\n")
+        _state_log_fh.flush()
+        os.fsync(_state_log_fh.fileno())
+    except Exception:
+        pass
+
+
+def _state_log_event(ev: str, **extra) -> None:
+    obj = {"t": time.strftime("%H:%M:%S"), "ev": ev}
+    try:
+        obj["map"] = int(Map.GetMapID() or 0)
+    except Exception:
+        pass
+    if _runner is not None:
+        try:
+            obj["step"] = _runner.get_current_step_name()
+        except Exception:
+            pass
+        try:
+            obj["paused"] = bool(_runner.is_paused())
+        except Exception:
+            pass
+    try:
+        aid = int(Player.GetAgentID() or 0)
+        if aid > 0:
+            try:
+                x, y = Player.GetXY()
+                obj["x"] = round(float(x), 1)
+                obj["y"] = round(float(y), 1)
+            except Exception:
+                pass
+            try:
+                obj["hp"] = round(float(Agent.GetHealth(aid)), 3)
+            except Exception:
+                pass
+            try:
+                obj["dead"] = bool(Agent.IsDead(aid))
+            except Exception:
+                pass
+    except Exception:
+        pass
+    for key, value in extra.items():
+        obj[key] = value
+    _state_log_write(obj)
+
+
+def _state_log_open(recipe: str) -> None:
+    global _state_log_fh
+    _state_log_close()
+    try:
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        safe = "".join(c if c.isalnum() else "_" for c in (recipe or "recipe"))[:60]
+        path = os.path.join(root, time.strftime("%Y%m%d_%H%M%S") + "_ModularTester_" + safe + ".jsonl")
+        _state_log_fh = open(path, "a", encoding="utf-8")
+    except Exception:
+        _state_log_fh = None
+        return
+    _state_log_event("start", recipe=recipe)
+
+
+def _state_log_party() -> None:
+    global _state_log_prev_heroes
+    try:
+        heroes = []
+        for h in (Party.GetHeroes() or []):
+            try:
+                hid = int(h.hero_id.GetID())
+            except Exception:
+                continue
+            name = ""
+            try:
+                name = str(Party.Heroes.GetHeroNameById(hid) or "")
+            except Exception:
+                pass
+            heroes.append([hid, name])
+        key = json.dumps(heroes)
+        if key != _state_log_prev_heroes:
+            _state_log_prev_heroes = key
+            _state_log_event("party", heroes=heroes, count=len(heroes))
+    except Exception:
+        pass
+
+
+def _dialog_log_sample() -> None:
+    global _dialog_log_prev, _dialog_log_last
+    now = time.time()
+    if (now - _dialog_log_last) < 0.3:
+        return
+    _dialog_log_last = now
+    try:
+        from Py4GWCoreLib import Dialog
+        buttons = Dialog.get_active_dialog_buttons() or []
+    except Exception:
+        return
+    if not buttons:
+        return
+    entries = []
+    for b in buttons:
+        try:
+            did = int(getattr(b, "dialog_id", 0) or 0)
+            msg = str(getattr(b, "message_decoded", "") or getattr(b, "message", "") or "")
+            entries.append([hex(did), msg])
+        except Exception:
+            pass
+    if not entries:
+        return
+    body = ""
+    try:
+        active = Dialog.get_active_dialog()
+        if active is not None:
+            body = str(getattr(active, "message", "") or "")[:160]
+    except Exception:
+        pass
+    key = json.dumps([entries, body])
+    if key == _dialog_log_prev:
+        return
+    _dialog_log_prev = key
+    try:
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "dialog_dump.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"t": time.strftime("%H:%M:%S"), "body": body, "buttons": entries}) + "\n")
+            fh.flush()
+    except Exception:
+        pass
+
+
+def _position_log_sample() -> None:
+    global _pos_log_prev, _pos_log_last
+    now = time.time()
+    if (now - _pos_log_last) < 0.25:
+        return
+    _pos_log_last = now
+    try:
+        mid = int(Map.GetMapID() or 0)
+        aid = int(Player.GetAgentID() or 0)
+        if aid <= 0:
+            return
+        x, y = Player.GetXY()
+        x = round(float(x), 1)
+        y = round(float(y), 1)
+    except Exception:
+        return
+    key = "{0}|{1}|{2}".format(mid, int(x / 15), int(y / 15))
+    if key == _pos_log_prev:
+        return
+    _pos_log_prev = key
+    try:
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "position_dump.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"t": time.strftime("%H:%M:%S"), "map": mid, "x": x, "y": y}) + "\n")
+            fh.flush()
+    except Exception:
+        pass
+
+
+def _state_log_sample() -> None:
+    global _state_log_last, _state_log_prev_dead
+    # Death transition: emit immediately (not rate-limited) when player dies.
+    # The standard _state_log_event fields capture map/step/x/y/hp automatically.
+    try:
+        aid = int(Player.GetAgentID() or 0)
+        is_dead = bool(Agent.IsDead(aid)) if aid > 0 else False
+    except Exception:
+        is_dead = False
+    if is_dead and not _state_log_prev_dead:
+        _state_log_event("death")
+    _state_log_prev_dead = is_dead
+    now = time.time()
+    if (now - _state_log_last) < _state_log_interval:
+        return
+    _state_log_last = now
+    _state_log_event("tick")
+    _state_log_party()
+
+
+def _state_log_close(reason: str = "") -> None:
+    global _state_log_fh
+    if _state_log_fh is None:
+        return
+    if reason:
+        try:
+            _state_log_event("stop", reason=reason)
+        except Exception:
+            pass
+    try:
+        _state_log_fh.close()
+    except Exception:
+        pass
+    _state_log_fh = None
 
 
 class _TesterMovePathDrawer(BottingTreeUIMovePathMixin):
@@ -333,6 +748,8 @@ def _start_selected_recipe() -> None:
         )
         runner.start()
         _runner = runner
+        _state_log_open(relative_path)
+        _telemetry_open(relative_path)
         _last_recipe = relative_path
         _status = f"Started {relative_path}."
     except Exception as exc:
@@ -344,6 +761,8 @@ def _stop_runner() -> None:
     global _status
     if _runner is not None:
         _runner.stop()
+    _state_log_close("manual_stop")
+    _telemetry_close("manual_stop")
     _status = "Stopped."
 
 
@@ -875,8 +1294,27 @@ def _draw_main_layout() -> None:
 
 
 def _main_impl() -> None:
-    if _runner is not None and _runner.is_running():
-        _runner.update()
+    global _state_log_prev_running
+    _install_console_tee()
+    _dialog_log_sample()
+    _position_log_sample()
+    running_now = _runner is not None and _runner.is_running()
+    if running_now:
+        try:
+            _runner.update()
+        except Exception as exc:
+            import traceback as _traceback
+            _state_log_event("error", err=str(exc), err_type=type(exc).__name__, tb=_traceback.format_exc())
+            _state_log_close("exception")
+            _telemetry_close("exception")
+            _state_log_prev_running = False
+            raise
+        _state_log_sample()
+        _telemetry_sample()
+    elif _state_log_prev_running:
+        _state_log_close("finished")
+        _telemetry_close("finished")
+    _state_log_prev_running = running_now
 
     PyImGui.set_next_window_size((880, 640), PyImGui.ImGuiCond.FirstUseEver)
     PyImGui.set_next_window_bg_alpha(1.0)

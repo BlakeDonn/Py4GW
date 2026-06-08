@@ -1,6 +1,9 @@
 """BottingTree-backed runner wrapper for modular JSON recipe groups."""
 from __future__ import annotations
 
+import json
+import os
+import time
 import traceback
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +18,111 @@ from .json_bt_compiler import RecipeStepMetadata
 from .json_bt_compiler import compile_recipe_step_to_bt
 from .json_bt_compiler import compile_recipe_steps_to_bt
 from .json_bt_compiler import load_recipe
+
+
+# Distance (gwinches) a shrine-res teleport must exceed to count as a real
+# revive teleport. Mirrors PartyWipeRecoveryService's threshold
+# (Range.Spellcast.value == 1248.0 in enums_src/GameData_enums.py) so the two
+# services agree on what "teleported far on revive" means.
+_DEATH_RESYNC_TELEPORT_DIST = 1248.0
+
+_DEATH_RESYNC_LOG_PATH = os.path.join(
+    "C:\\", "Users", "17274", "code", "py4gw", "fresh", "Logs", "modular_bot", "death_resync.jsonl"
+)
+
+_STUCK_RETREAT_LOG_PATH = os.path.join(
+    "C:\\", "Users", "17274", "code", "py4gw", "fresh", "Logs", "modular_bot", "stuck_retreat.jsonl"
+)
+
+_RES_WAIT_LOG_PATH = os.path.join(
+    "C:\\", "Users", "17274", "code", "py4gw", "fresh", "Logs", "modular_bot", "res_wait.jsonl"
+)
+
+_DEAD_TARGET_CLEAR_LOG_PATH = os.path.join(
+    "C:\\", "Users", "17274", "code", "py4gw", "fresh", "Logs", "modular_bot", "dead_target_clear.jsonl"
+)
+
+# Default time (ms) the route is held while a party member stays dead before
+# this service gives up the episode and lets the route advance again — keeps a
+# permanently-unressable death (e.g. nothing alive to res) from freezing the
+# run forever.
+_RES_WAIT_DEFAULT_TIMEOUT_MS = 30000
+
+# How long the player must stay dead (ms) before the stuck-retreat failsafe
+# flags the heroes back to a safe spot. Gives a transient death time to res on
+# its own before we yank the party out of combat.
+_STUCK_RETREAT_DEFAULT_DELAY_MS = 15000
+
+
+def _death_resync_log(event: str, **fields: object) -> None:
+    """Append one always-on JSON event line to death_resync.jsonl.
+
+    Fully guarded: a logging fault must never break the BT tick. Flushes every
+    line so a hard GW.exe crash still leaves the last transition on disk.
+    """
+    try:
+        record = {"t": time.strftime("%H:%M:%S"), "event": str(event)}
+        record.update(fields)
+        os.makedirs(os.path.dirname(_DEATH_RESYNC_LOG_PATH), exist_ok=True)
+        with open(_DEATH_RESYNC_LOG_PATH, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+            handle.flush()
+    except Exception:
+        pass
+
+
+def _stuck_retreat_log(event: str, **fields: object) -> None:
+    """Append one always-on JSON event line to stuck_retreat.jsonl.
+
+    Mirrors ``_death_resync_log``: fully guarded so a logging fault never breaks
+    the BT tick, and flushes every line so a hard GW.exe crash still leaves the
+    last transition on disk.
+    """
+    try:
+        record = {"t": time.strftime("%H:%M:%S"), "event": str(event)}
+        record.update(fields)
+        os.makedirs(os.path.dirname(_STUCK_RETREAT_LOG_PATH), exist_ok=True)
+        with open(_STUCK_RETREAT_LOG_PATH, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+            handle.flush()
+    except Exception:
+        pass
+
+
+def _res_wait_log(event: str, **fields: object) -> None:
+    """Append one always-on JSON event line to res_wait.jsonl.
+
+    Mirrors ``_death_resync_log``/``_stuck_retreat_log``: fully guarded so a
+    logging fault never breaks the BT tick, and flushes every line so a hard
+    GW.exe crash still leaves the last transition on disk.
+    """
+    try:
+        record = {"t": time.strftime("%H:%M:%S"), "event": str(event)}
+        record.update(fields)
+        os.makedirs(os.path.dirname(_RES_WAIT_LOG_PATH), exist_ok=True)
+        with open(_RES_WAIT_LOG_PATH, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+            handle.flush()
+    except Exception:
+        pass
+
+
+def _dead_target_clear_log(event: str, **fields: object) -> None:
+    """Append one always-on JSON event line to dead_target_clear.jsonl.
+
+    Mirrors ``_death_resync_log``/``_stuck_retreat_log``/``_res_wait_log``:
+    fully guarded so a logging fault never breaks the BT tick, and flushes every
+    line so a hard GW.exe crash still leaves the last transition on disk.
+    """
+    try:
+        record = {"t": time.strftime("%H:%M:%S"), "event": str(event)}
+        record.update(fields)
+        os.makedirs(os.path.dirname(_DEAD_TARGET_CLEAR_LOG_PATH), exist_ok=True)
+        with open(_DEAD_TARGET_CLEAR_LOG_PATH, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+            handle.flush()
+    except Exception:
+        pass
 
 
 @dataclass(frozen=True)
@@ -81,7 +189,16 @@ class BTRecipeRunner:
             pause_on_combat=False,
             isolation_enabled=False,
         )
+        # GATED, default OFF: when the recipe sets
+        # options.pause_timeouts_in_combat == true, the Move + WaitForMapLoad
+        # nodes pause their timeout budget while the player can't move (combat,
+        # knockdown, or dead). Read once here from the raw recipe; absent/false
+        # leaves every node byte-for-byte unchanged. Guarded so a malformed
+        # options block can never break the runner.
+        self._pause_timeouts_in_combat = self._read_pause_timeouts_option()
         self._install_planner_steps(reset=True)
+        self._install_optional_services()
+        self._apply_runtime_blackboard()
         self._debug(
             f"Initialized runner specs={len(self._specs)} compiled={len(self._recipes)} "
             f"runtime_steps={len(self._runtime_steps)} "
@@ -89,9 +206,49 @@ class BTRecipeRunner:
             f"start_step_index={self._start_step_index + 1 if self._start_step_index else 1} loop={self._loop}."
         )
 
+    def _read_pause_timeouts_option(self) -> bool:
+        """Read the GATED ``options.pause_timeouts_in_combat`` flag from the recipe.
+
+        Default OFF: returns False if there are no specs, the recipe can't be
+        loaded, there is no ``options`` block, or the key is absent/false. Fully
+        guarded — a fault here must never break runner construction, and the
+        result simply leaves the timeout nodes in their unchanged default path.
+        """
+        try:
+            if not self._specs:
+                return False
+            recipe = load_recipe(_recipe_path(self._specs[self._start_index]))
+            options = recipe.get("options") if isinstance(recipe, dict) else None
+            if not isinstance(options, dict):
+                return False
+            return bool(options.get("pause_timeouts_in_combat", False))
+        except Exception as exc:
+            self._debug(f"pause_timeouts_in_combat read skipped: {type(exc).__name__}: {exc}")
+            return False
+
+    def _apply_runtime_blackboard(self) -> None:
+        """Publish runtime option flags onto the shared BottingTree blackboard.
+
+        Called after every blackboard clear (construction, reset, and start) so
+        the GATED ``pause_timeouts_in_combat`` flag is always present for the
+        Move + WaitForMapLoad nodes, which read it fresh each frame. Guarded so a
+        fault can never break the runner lifecycle. With the flag OFF this writes
+        a harmless ``False`` (the nodes' default-path value), so behavior is
+        unchanged.
+        """
+        try:
+            self._botting_tree.SetBlackboardValue(
+                "pause_timeouts_in_combat", bool(self._pause_timeouts_in_combat)
+            )
+        except Exception as exc:
+            self._debug(f"pause_timeouts_in_combat apply skipped: {type(exc).__name__}: {exc}")
+
     def start(self) -> None:
         self.reset()
         self._botting_tree.Start()
+        # BottingTree.Start() clears the blackboard (via Reset()) last, so the
+        # gate flag must be re-applied AFTER it to survive into the run.
+        self._apply_runtime_blackboard()
         self._debug("Started.")
 
     def stop(self) -> None:
@@ -122,6 +279,7 @@ class BTRecipeRunner:
         self._last_debug_state = None
         self._last_active_step_name = ""
         self._install_planner_steps(reset=True)
+        self._apply_runtime_blackboard()
 
     def is_running(self) -> bool:
         return self._botting_tree.IsStarted() and not self._botting_tree.IsPaused()
@@ -249,6 +407,759 @@ class BTRecipeRunner:
             auto_start=False,
             reset=reset,
             repeat=self._loop,
+        )
+
+    def _install_optional_services(self) -> None:
+        """Register optional service trees declared by a recipe's top-level ``services`` dict.
+
+        The loader only consumes ``steps``, so the raw recipe dict is re-loaded here (via the same
+        ``load_recipe``/``_recipe_path`` the runner already uses) to read the optional ``services``
+        key. This is OFF by default: recipes ship without a ``services`` key, so nothing registers.
+        Fully guarded so a malformed/absent ``services`` block can never break the runner.
+        """
+        try:
+            if not self._specs:
+                return
+            recipe = load_recipe(_recipe_path(self._specs[self._start_index]))
+            services = recipe.get("services") if isinstance(recipe, dict) else None
+            if not isinstance(services, dict):
+                return
+
+            chest_cfg = services.get("locked_chest_opener")
+            if isinstance(chest_cfg, dict):
+                from Py4GWCoreLib.routines_src.BehaviourTrees import BT
+
+                def _build_locked_chest_service(cfg: dict = dict(chest_cfg)) -> BehaviorTree:
+                    return BT.Upkeepers.LockedChestOpenerService(
+                        key_model_ids=tuple(cfg.get("key_model_ids", (22751, 25410))),
+                        extra_chest_gadget_ids=tuple(cfg.get("extra_chest_gadget_ids", ())),
+                        scan_range=float(cfg.get("scan_range", 1248.0)),
+                        log=bool(cfg.get("log", False)),
+                    )
+
+                self._botting_tree.AddServiceTree(
+                    "LockedChestOpenerService", _build_locked_chest_service
+                )
+                self._debug("Registered optional service: LockedChestOpenerService.")
+
+            try:
+                death_cfg = services.get("death_resync")
+                if death_cfg is not None:
+                    log = bool(death_cfg.get("log")) if isinstance(death_cfg, dict) else False
+                    self._botting_tree.AddServiceTree(
+                        "DeathResyncService", self._build_death_resync_service(log=log)
+                    )
+                    self._debug("Registered optional service: DeathResyncService.")
+            except Exception as exc:
+                self._debug(f"DeathResyncService install skipped: {type(exc).__name__}: {exc}")
+
+            try:
+                stuck_cfg = services.get("stuck_retreat")
+                if isinstance(stuck_cfg, dict):
+                    map_id = int(stuck_cfg.get("map_id"))
+                    retreat_raw = stuck_cfg.get("retreat") or (0, 0)
+                    retreat_xy = (float(retreat_raw[0]), float(retreat_raw[1]))
+                    delay_ms = int(stuck_cfg.get("delay_ms", _STUCK_RETREAT_DEFAULT_DELAY_MS))
+                    log = bool(stuck_cfg.get("log"))
+                    self._botting_tree.AddServiceTree(
+                        "StuckRetreatService",
+                        self._build_stuck_retreat_service(map_id, retreat_xy, delay_ms, log),
+                    )
+                    self._debug("Registered optional service: StuckRetreatService.")
+            except Exception as exc:
+                self._debug(f"StuckRetreatService install skipped: {type(exc).__name__}: {exc}")
+
+            try:
+                res_wait_cfg = services.get("res_wait")
+                if isinstance(res_wait_cfg, dict):
+                    timeout_ms = int(res_wait_cfg.get("timeout_ms", _RES_WAIT_DEFAULT_TIMEOUT_MS))
+                    log = bool(res_wait_cfg.get("log"))
+                    self._botting_tree.AddServiceTree(
+                        "ResWaitService", self._build_res_wait_service(timeout_ms, log)
+                    )
+                    self._debug("Registered optional service: ResWaitService.")
+            except Exception as exc:
+                self._debug(f"ResWaitService install skipped: {type(exc).__name__}: {exc}")
+
+            try:
+                clear_dead_cfg = services.get("clear_dead_target")
+                if isinstance(clear_dead_cfg, dict):
+                    log = bool(clear_dead_cfg.get("log"))
+                    throttle_ms = int(clear_dead_cfg.get("throttle_ms", 1000))
+                    retarget_self_on_death = bool(
+                        clear_dead_cfg.get("retarget_self_on_death", False)
+                    )
+                    self._botting_tree.AddServiceTree(
+                        "DeadTargetClearService",
+                        self._build_dead_target_clear_service(
+                            log,
+                            throttle_ms=throttle_ms,
+                            retarget_self_on_death=retarget_self_on_death,
+                        ),
+                    )
+                    self._debug("Registered optional service: DeadTargetClearService.")
+            except Exception as exc:
+                self._debug(f"DeadTargetClearService install skipped: {type(exc).__name__}: {exc}")
+        except Exception as exc:
+            self._debug(f"Optional service install skipped: {type(exc).__name__}: {exc}")
+
+    def _build_death_resync_service(self, log: bool = False) -> BehaviorTree:
+        """Perpetual service tree: on a SINGLE-player death + shrine-res that
+        teleports far on the SAME map, rewind the planner to the most recent
+        ``anchor: true`` step so the route re-walks from the shrine.
+
+        The same-map guard is what makes this single-death-only: a full party
+        wipe ends in an OUTPOST (different map id), which this skips and leaves
+        for PartyWipeRecoveryService. We never double-fire because PartyWipe
+        only writes ``restart_step_name_request`` once it reaches an outpost,
+        whereas this fires while still on the explorable map.
+
+        Runs as an ActionNode that ALWAYS returns RUNNING (matching the proven
+        PartyWipeRecoveryService pattern); the parallel root already wraps each
+        service in a RepeaterForeverNode, so a perpetual RUNNING node is the
+        correct never-completing service contract.
+        """
+        runtime_steps = list(self._runtime_steps)
+        state: dict[str, object] = {"was_dead": False, "dead_pos": None, "dead_map": None}
+
+        def _reset_death() -> None:
+            state["was_dead"] = False
+            state["dead_pos"] = None
+            state["dead_map"] = None
+
+        def _find_anchor_step_name(current_step_name: str) -> str | None:
+            index = None
+            for i, step in enumerate(runtime_steps):
+                if step.planner_step_name == current_step_name:
+                    index = i
+                    break
+            if index is None:
+                return None
+            for i in range(index, -1, -1):
+                if bool(runtime_steps[i].metadata.anchor):
+                    return runtime_steps[i].planner_step_name
+            return None
+
+        def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+            try:
+                from Py4GWCoreLib.Agent import Agent
+                from Py4GWCoreLib.Player import Player
+                from Py4GWCoreLib.Map import Map
+                from Py4GWCoreLib.py4gwcorelib_src.Utils import Utils
+
+                player_id = Player.GetAgentID()
+                if not Agent.IsValid(player_id):
+                    _reset_death()
+                    return BehaviorTree.NodeState.RUNNING
+
+                is_dead = bool(Agent.IsDead(player_id))
+
+                if is_dead:
+                    if not state["was_dead"]:
+                        state["dead_pos"] = Agent.GetXY(player_id)
+                        state["dead_map"] = int(Map.GetMapID())
+                        state["was_dead"] = True
+                        _death_resync_log(
+                            "dead",
+                            pos=list(state["dead_pos"]) if state["dead_pos"] else None,
+                            map=state["dead_map"],
+                        )
+                    return BehaviorTree.NodeState.RUNNING
+
+                if not state["was_dead"]:
+                    return BehaviorTree.NodeState.RUNNING
+
+                # Just revived this tick.
+                state["was_dead"] = False
+                dead_pos = state.get("dead_pos")
+                dead_map = state.get("dead_map")
+                current_pos = Agent.GetXY(player_id)
+                current_map = int(Map.GetMapID())
+                dist = float(Utils.Distance(dead_pos, current_pos)) if dead_pos else 0.0
+                same_map = dead_map is not None and current_map == dead_map
+                _death_resync_log(
+                    "revived",
+                    pos=list(current_pos) if current_pos else None,
+                    dist=round(dist, 1),
+                    same_map=bool(same_map),
+                )
+
+                # A wipe -> outpost changes the map id, so skipping the
+                # different-map case keeps this single-death-only.
+                if not same_map:
+                    _reset_death()
+                    return BehaviorTree.NodeState.RUNNING
+                if dist <= _DEATH_RESYNC_TELEPORT_DIST:
+                    _death_resync_log("no_teleport", dist=round(dist, 1))
+                    _reset_death()
+                    return BehaviorTree.NodeState.RUNNING
+
+                current_step_name = str(node.blackboard.get("current_step_name", "") or "")
+                anchor_step_name = _find_anchor_step_name(current_step_name)
+                if anchor_step_name:
+                    node.blackboard["restart_step_name_request"] = anchor_step_name
+                    if log:
+                        self._debug(
+                            f"DeathResync: rewinding to anchor {anchor_step_name!r} "
+                            f"(from {current_step_name!r}, dist={dist:.0f})."
+                        )
+                    _death_resync_log(
+                        "resync", anchor_step=anchor_step_name, from_step=current_step_name
+                    )
+                else:
+                    if log:
+                        self._debug(
+                            f"DeathResync: no anchor found before {current_step_name!r}; no rewind."
+                        )
+                    _death_resync_log("no_anchor", from_step=current_step_name)
+
+                _reset_death()
+                return BehaviorTree.NodeState.RUNNING
+            except Exception as exc:
+                try:
+                    _death_resync_log("error", error=f"{type(exc).__name__}: {exc}")
+                except Exception:
+                    pass
+                _reset_death()
+                return BehaviorTree.NodeState.RUNNING
+
+        return BehaviorTree(
+            BehaviorTree.ActionNode(
+                name="DeathResyncService",
+                action_fn=_tick,
+                aftercast_ms=0,
+            )
+        )
+
+    def _build_stuck_retreat_service(
+        self, map_id: int, retreat_xy: tuple[float, float], delay_ms: int, log: bool
+    ) -> BehaviorTree:
+        """Perpetual failsafe service tree that breaks an end-of-L3 deadlock.
+
+        On one map (``map_id``, e.g. 632 = L3) the party can deadlock: the
+        PLAYER dies, the surviving heroes are pinned "in combat" by attackers
+        they can't reach, so HeroAI never res's the dead and the run freezes.
+        Pulling the heroes back (flagging them to ``retreat_xy``) drops the
+        party out of combat, so the dead res (shrine-res and/or hero res
+        skills) and the run resumes.
+
+        This service's ONLY job is to detect the stuck-dead state and flag the
+        heroes to retreat until the player is back up. It NEVER writes
+        ``restart_step_name_request`` — the existing DeathResyncService owns the
+        route rewind once the player res's (on the same map), so the two compose
+        without double-firing.
+
+        Like DeathResyncService it runs as an ActionNode that ALWAYS returns
+        RUNNING; the parallel root wraps each service in a RepeaterForeverNode,
+        so a perpetual RUNNING node is the correct never-completing contract.
+        Map-gated: outside ``map_id`` it unflags once (if it had flagged) and
+        resets, so it can never interfere with the rest of the route.
+        """
+        target_map = int(map_id)
+        retreat_x = float(retreat_xy[0])
+        retreat_y = float(retreat_xy[1])
+        grace_ms = int(delay_ms)
+        # Re-issue the retreat flag at least this often while the player stays
+        # dead, in case HeroAI re-engages and clears the flag.
+        reflag_interval_ms = 2000
+
+        state: dict[str, object] = {
+            "armed": False,
+            "player_dead_since_ms": None,
+            "flagged": False,
+            "last_flag_ms": 0,
+        }
+
+        def _reset_state() -> None:
+            state["armed"] = False
+            state["player_dead_since_ms"] = None
+            state["flagged"] = False
+            state["last_flag_ms"] = 0
+
+        def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+            try:
+                from Py4GWCoreLib.Agent import Agent
+                from Py4GWCoreLib.Player import Player
+                from Py4GWCoreLib.Party import Party
+                from Py4GWCoreLib.Map import Map
+                from Py4GWCoreLib.py4gwcorelib_src.Utils import Utils
+
+                now = int(Utils.GetBaseTimestamp())
+                current_map = int(Map.GetMapID())
+
+                # Off the gated map: clean up any flag, reset, and idle.
+                if current_map != target_map:
+                    if state["flagged"]:
+                        Party.Heroes.UnflagAllHeroes()
+                        _stuck_retreat_log("map_left", map=current_map)
+                    _reset_state()
+                    return BehaviorTree.NodeState.RUNNING
+
+                player_id = Player.GetAgentID()
+                player_dead = bool(
+                    Agent.IsValid(player_id) and Agent.IsDead(player_id)
+                )
+
+                alive_heroes = 0
+                for hero in Party.GetHeroes() or []:
+                    hero_id = getattr(hero, "agent_id", 0)
+                    if Agent.IsValid(hero_id) and not Agent.IsDead(hero_id):
+                        alive_heroes += 1
+
+                if not player_dead:
+                    if state["flagged"]:
+                        since = state.get("player_dead_since_ms")
+                        dead_duration = now - int(since) if since is not None else 0
+                        Party.Heroes.UnflagAllHeroes()
+                        _stuck_retreat_log(
+                            "released", dead_duration_ms=int(dead_duration)
+                        )
+                        if log:
+                            self._debug(
+                                f"StuckRetreat: player revived after "
+                                f"{int(dead_duration)}ms; unflagged heroes."
+                            )
+                        state["flagged"] = False
+                        state["armed"] = False
+                    state["player_dead_since_ms"] = None
+                    return BehaviorTree.NodeState.RUNNING
+
+                # Player is dead from here on.
+                if state["player_dead_since_ms"] is None:
+                    # Death edge: start the grace timer; don't act yet.
+                    state["player_dead_since_ms"] = now
+                    return BehaviorTree.NodeState.RUNNING
+
+                dead_for_ms = now - int(state["player_dead_since_ms"])
+                if dead_for_ms < grace_ms:
+                    # Still within grace; a transient death may res on its own.
+                    return BehaviorTree.NodeState.RUNNING
+
+                if alive_heroes < 1:
+                    # No heroes left to retreat; nothing this failsafe can do.
+                    return BehaviorTree.NodeState.RUNNING
+
+                if not state["flagged"]:
+                    _stuck_retreat_log("armed", player_dead_ms=int(dead_for_ms))
+                    if log:
+                        self._debug(
+                            f"StuckRetreat: player dead {int(dead_for_ms)}ms on map "
+                            f"{target_map}; flagging {alive_heroes} hero(es) to retreat."
+                        )
+                    Party.Heroes.FlagAllHeroes(retreat_x, retreat_y)
+                    state["armed"] = True
+                    state["flagged"] = True
+                    state["last_flag_ms"] = now
+                    _stuck_retreat_log(
+                        "flag_retreat",
+                        retreat=[retreat_x, retreat_y],
+                        heroes_alive=int(alive_heroes),
+                    )
+                elif now - int(state["last_flag_ms"]) >= reflag_interval_ms:
+                    Party.Heroes.FlagAllHeroes(retreat_x, retreat_y)
+                    state["last_flag_ms"] = now
+
+                return BehaviorTree.NodeState.RUNNING
+            except Exception as exc:
+                try:
+                    _stuck_retreat_log("error", error=f"{type(exc).__name__}: {exc}")
+                except Exception:
+                    pass
+                return BehaviorTree.NodeState.RUNNING
+
+        return BehaviorTree(
+            BehaviorTree.ActionNode(
+                name="StuckRetreatService",
+                action_fn=_tick,
+                aftercast_ms=0,
+            )
+        )
+
+    def _build_res_wait_service(self, timeout_ms: int, log: bool) -> BehaviorTree:
+        """Perpetual service tree that HOLDS the route while any party member is
+        dead, so alive members stop to res the dead instead of walking off and
+        leaving them behind.
+
+        Telemetry showed the route advancing out of an area with a dead hero
+        (``route_advanced_while_dead`` events). DeathResyncService and
+        StuckRetreatService only react to the PLAYER's death; nothing held the
+        route for dead HEROES. This closes that gap.
+
+        Mechanism: HeroAI recomputes ``PAUSE_MOVEMENT`` every tick (ticks.py),
+        which already honors ``bb.get('res_wait_active', False)``. So while this
+        service sets the SHARED blackboard flag ``res_wait_active = True``, the
+        route's Move node pauses and the party holds in place → alive members
+        res the dead → then it advances. This service's ONLY job is to drive
+        that flag. It NEVER targets agents and NEVER writes
+        ``restart_step_name_request`` (DeathResyncService owns the route
+        rewind), so it composes with the other services without double-firing.
+
+        Like the sibling services it runs as an ActionNode that ALWAYS returns
+        RUNNING; the parallel root wraps each service in a RepeaterForeverNode,
+        so a perpetual RUNNING node is the correct never-completing contract.
+        A ``timeout_ms`` failsafe gives up the episode (releases the flag) so a
+        permanently-unressable death can never freeze the run forever.
+
+        ``res_wait_active`` is written EXPLICITLY every tick (True only while
+        actively holding, else False) because HeroAI reads it fresh each frame —
+        a stale True must never linger and pin the party in place.
+        """
+        timeout = int(timeout_ms)
+        # Throttle interval (ms) for the periodic "holding" heartbeat event so a
+        # long hold is visibly persisting in res_wait.jsonl without spamming a
+        # line every frame. None until the first armed transition.
+        holding_log_interval_ms = 4000
+        state: dict[str, object] = {
+            "dead_since_ms": None,
+            "holding": False,
+            "timed_out": False,
+            "last_holding_log_ms": None,
+        }
+
+        def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+            try:
+                from Py4GWCoreLib.Agent import Agent
+                from Py4GWCoreLib.Player import Player
+                from Py4GWCoreLib.Party import Party
+                from Py4GWCoreLib.py4gwcorelib_src.Utils import Utils
+
+                now = int(Utils.GetBaseTimestamp())
+
+                dead_count = 0
+                dead_names: list[str] = []
+
+                player_id = Player.GetAgentID()
+                if Agent.IsValid(player_id) and Agent.IsDead(player_id):
+                    dead_count += 1
+                    dead_names.append(str(Agent.GetNameByID(player_id)))
+
+                heroes = Party.GetHeroes() or []
+                for hero in heroes:
+                    hero_id = getattr(hero, "agent_id", 0)
+                    if Agent.IsValid(hero_id) and Agent.IsDead(hero_id):
+                        dead_count += 1
+                        dead_names.append(str(Agent.GetNameByID(hero_id)))
+
+                # Population this service actually tracks for life/death (the
+                # player + its heroes — exactly the agents counted above). Used
+                # only for logging; alive_count is derived from it so dead+alive
+                # always reconcile against the same set. Never below dead_count.
+                tracked_count = 1 + len(heroes)
+                alive_count = tracked_count - dead_count
+                if alive_count < 0:
+                    alive_count = 0
+
+                # Best-effort context for the proof events. Both are guarded
+                # individually so a missing blackboard key or Map call can never
+                # break the hold logic — they are pure telemetry.
+                try:
+                    current_step = str(
+                        node.blackboard.get("current_step_name", "") or ""
+                    )
+                except Exception:
+                    current_step = ""
+                try:
+                    from Py4GWCoreLib.Map import Map
+
+                    current_map = int(Map.GetMapID())
+                except Exception:
+                    current_map = -1
+
+                if dead_count == 0:
+                    if state["holding"]:
+                        since = state.get("dead_since_ms")
+                        held_ms = now - int(since) if since is not None else 0
+                        node.blackboard["res_wait_active"] = False
+                        # We RESUMED. This branch is reached only with
+                        # dead_count == 0, so all_alive is definitionally true —
+                        # logged explicitly so res_wait.jsonl proves the resume
+                        # happened only once every tracked member was back up.
+                        _res_wait_log(
+                            "released",
+                            all_alive=True,
+                            alive_count=int(alive_count),
+                            dead_count=0,
+                            held_ms=int(held_ms),
+                            step=current_step,
+                            map_id=int(current_map),
+                        )
+                        if log:
+                            self._debug(
+                                f"ResWait: party fully up ({int(alive_count)} alive) "
+                                f"after {int(held_ms)}ms; released route hold."
+                            )
+                        state["holding"] = False
+                    else:
+                        node.blackboard["res_wait_active"] = False
+                    state["dead_since_ms"] = None
+                    state["timed_out"] = False
+                    state["last_holding_log_ms"] = None
+                    return BehaviorTree.NodeState.RUNNING
+
+                # At least one party member is dead from here on.
+                if state["dead_since_ms"] is None:
+                    state["dead_since_ms"] = now
+                held_for = now - int(state["dead_since_ms"])
+
+                if state["timed_out"]:
+                    # Already gave up this episode; keep the route moving.
+                    node.blackboard["res_wait_active"] = False
+                    return BehaviorTree.NodeState.RUNNING
+
+                if held_for >= timeout:
+                    node.blackboard["res_wait_active"] = False
+                    state["timed_out"] = True
+                    if state["holding"]:
+                        # We GAVE UP and let the route move with bodies still
+                        # down. Log exactly who is still dead so an over-timeout
+                        # abandonment is unmistakable in res_wait.jsonl.
+                        _res_wait_log(
+                            "timeout",
+                            dead_count=int(dead_count),
+                            dead=list(dead_names),
+                            alive_count=int(alive_count),
+                            held_ms=int(held_for),
+                            step=current_step,
+                            map_id=int(current_map),
+                        )
+                        if log:
+                            self._debug(
+                                f"ResWait: timed out after {int(held_for)}ms with "
+                                f"{int(dead_count)} dead {dead_names}; "
+                                f"releasing route hold."
+                            )
+                        state["holding"] = False
+                    state["last_holding_log_ms"] = None
+                    return BehaviorTree.NodeState.RUNNING
+
+                node.blackboard["res_wait_active"] = True
+                if not state["holding"]:
+                    # We STOPPED. The moment a member dies this arms the hold;
+                    # log the dead NAMES + counts + step/map so res_wait.jsonl
+                    # proves exactly who triggered the stop and where.
+                    _res_wait_log(
+                        "armed",
+                        dead_count=int(dead_count),
+                        dead=list(dead_names),
+                        alive_count=int(alive_count),
+                        step=current_step,
+                        map_id=int(current_map),
+                    )
+                    if log:
+                        self._debug(
+                            f"ResWait: holding route for {int(dead_count)} dead "
+                            f"member(s) {dead_names} ({int(alive_count)} alive)."
+                        )
+                    state["holding"] = True
+                    state["last_holding_log_ms"] = now
+                else:
+                    # Throttled heartbeat WHILE actively holding so a persisting
+                    # hold is visible and we can see who is still down. Fires at
+                    # most ~every holding_log_interval_ms.
+                    last = state.get("last_holding_log_ms")
+                    if last is None or (now - int(last)) >= holding_log_interval_ms:
+                        _res_wait_log(
+                            "holding",
+                            dead_count=int(dead_count),
+                            dead=list(dead_names),
+                            alive_count=int(alive_count),
+                            held_ms=int(held_for),
+                            step=current_step,
+                            map_id=int(current_map),
+                        )
+                        state["last_holding_log_ms"] = now
+                return BehaviorTree.NodeState.RUNNING
+            except Exception as exc:
+                try:
+                    _res_wait_log("error", error=f"{type(exc).__name__}: {exc}")
+                except Exception:
+                    pass
+                try:
+                    node.blackboard["res_wait_active"] = False
+                except Exception:
+                    pass
+                state["holding"] = False
+                state["dead_since_ms"] = None
+                state["timed_out"] = False
+                state["last_holding_log_ms"] = None
+                return BehaviorTree.NodeState.RUNNING
+
+        return BehaviorTree(
+            BehaviorTree.ActionNode(
+                name="ResWaitService",
+                action_fn=_tick,
+                aftercast_ms=0,
+            )
+        )
+
+    def _build_dead_target_clear_service(
+        self, log: bool, throttle_ms: int = 1000, retarget_self_on_death: bool = False
+    ) -> BehaviorTree:
+        """Perpetual guard that prevents the GW ``AvSelect`` hard-crash.
+
+        GW asserts ``!(manualAgentId && !ManagerFindAgent(manualAgentId))``
+        (AvSelect.cpp) and hard-crashes when the player's CURRENT TARGET refers
+        to an agent that has despawned — a dying enemy / corpse that the client
+        has dropped. The proven fix (used by Underworld.py and Dhuum Helper.py)
+        is to proactively CLEAR the player's target before the stale id can trip
+        the assertion. This service does that generally during a run.
+
+        It clears two cases:
+
+        1. INVALID (despawned) targets — IMMEDIATELY, every tick. A despawned id
+           is already stale and will trip the assertion the moment GW
+           re-validates it, so this branch is never throttled.
+        2. Dead ENEMY (corpse) targets — THROTTLED to at most once per
+           ``throttle_ms`` (default 1000 ms). This is the PROACTIVE branch: it
+           clears a still-valid corpse target BEFORE GW despawns it (which only
+           happens ~30 s after death), winning the sub-frame despawn race that
+           the invalid branch alone can lose. The throttle is the whole point of
+           the A/B history (2026-06-07): clearing a corpse EVERY frame caught the
+           crash but made HeroAI re-acquire the corpse in a per-frame loop,
+           jittering movement badly enough to fail the run (died at Jaga). The
+           narrow fix that removed this branch stopped the jitter but then missed
+           the crash (fired 0 times, crashed at L2 on a sub-frame despawn).
+           Clearing at ~1/60th the per-frame rate still wipes the corpse target
+           ~30× over before the ~30 s despawn (crash protection intact), while
+           leaving HeroAI enough frames to re-path so the route keeps moving.
+
+        It NEVER clears a dead ALLY (a resurrection target owned by the res
+        logic), nor a valid non-enemy / gadget / NPC target. It only ever clears
+        TO 0 (``Player.ChangeTarget(0)``); 0 is never a stale agent, so
+        clearing-to-0 is always assertion-safe. Because it only clears the target
+        — it never sets a live target, never touches ``PAUSE_MOVEMENT`` or
+        ``restart_step_name_request`` — it composes with every other service.
+
+        Like the sibling services it runs as an ActionNode that ALWAYS returns
+        RUNNING; the parallel root wraps each service in a RepeaterForeverNode,
+        so a perpetual RUNNING node is the correct never-completing contract.
+        ``last_cleared_id`` de-dupes the log so a stale id is recorded once, not
+        every frame. ``last_clear_ms`` gates the throttled dead-enemy branch.
+        """
+        state: dict[str, object] = {"last_cleared_id": 0, "last_clear_ms": 0}
+
+        def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+            try:
+                from Py4GWCoreLib.Agent import Agent
+                from Py4GWCoreLib.Player import Player
+                from Py4GWCoreLib.enums_src.GameData_enums import Allegiance
+                from Py4GWCoreLib.py4gwcorelib_src.Utils import Utils
+
+                target_id = int(Player.GetTargetID() or 0)
+
+                if target_id == 0:
+                    state["last_cleared_id"] = 0
+                    return BehaviorTree.NodeState.RUNNING
+
+                # Retarget-on-death (gated). When the player is DOWN (dead or
+                # knocked down) and the target is RISKY (a dead enemy / corpse, or
+                # an already-despawned id), PARK the target on SELF instead of
+                # clearing to 0. Self is a persistent agent that can never
+                # despawn, so the AvSelect assertion cannot trip on it. Plain
+                # clear-to-0 was proven insufficient for the player-death case
+                # (2026-06-07: while the player was dead the target reverted to the
+                # corpse 59x in 5 s and GW crashed when it despawned). The player
+                # cannot act while down, so parking on self costs only a single
+                # re-acquire after recovery. Only fires on a risky target, so a
+                # live target during a knockdown is left alone (no DPS loss).
+                if retarget_self_on_death:
+                    self_id = int(Player.GetAgentID() or 0)
+                    if self_id and target_id != self_id:
+                        player_down = bool(Agent.IsDead(self_id))
+                        if not player_down:
+                            try:
+                                from Py4GWCoreLib import Routines
+
+                                player_down = bool(
+                                    Routines.Checks.Player.IsKnockedDown()
+                                )
+                            except Exception:
+                                player_down = False
+                        if player_down:
+                            target_risky = not Agent.IsValid(target_id)
+                            if not target_risky:
+                                try:
+                                    target_risky = bool(
+                                        Agent.IsDead(target_id)
+                                        and Agent.GetAllegiance(target_id)[0]
+                                        == Allegiance.Enemy.value
+                                    )
+                                except Exception:
+                                    target_risky = False
+                            if target_risky:
+                                Player.ChangeTarget(self_id)
+                                if target_id != state["last_cleared_id"]:
+                                    if log:
+                                        self._debug(
+                                            f"DeadTargetClear: parked target on self "
+                                            f"({self_id}) off risky target {target_id} "
+                                            f"while player down."
+                                        )
+                                    _dead_target_clear_log(
+                                        "retargeted_self",
+                                        target_id=int(target_id),
+                                        self_id=int(self_id),
+                                    )
+                                    state["last_cleared_id"] = int(target_id)
+                                return BehaviorTree.NodeState.RUNNING
+
+                if not Agent.IsValid(target_id):
+                    # The target despawned: its id is now stale and will trip the
+                    # AvSelect assertion the moment GW re-validates it. Clear it
+                    # IMMEDIATELY (never throttled — the id is already unsafe).
+                    Player.ChangeTarget(0)
+                    if target_id != state["last_cleared_id"]:
+                        if log:
+                            self._debug(
+                                f"DeadTargetClear: cleared invalid (despawned) "
+                                f"target {target_id}."
+                            )
+                        _dead_target_clear_log("cleared_invalid", target_id=int(target_id))
+                        state["last_cleared_id"] = int(target_id)
+                    return BehaviorTree.NodeState.RUNNING
+
+                # Valid target. Proactively clear it ONLY if it is a dead ENEMY
+                # (a corpse that will despawn and trip the assertion), and only
+                # at most once per throttle_ms so HeroAI does not re-acquire the
+                # corpse every frame and jitter movement (A/B confirmed
+                # 2026-06-07). Dead ALLIES (res targets) and live targets are
+                # never cleared here.
+                now = int(Utils.GetBaseTimestamp())
+                if (
+                    Agent.IsDead(target_id)
+                    and Agent.GetAllegiance(target_id)[0] == Allegiance.Enemy.value
+                    and now - int(state["last_clear_ms"]) >= throttle_ms
+                ):
+                    Player.ChangeTarget(0)
+                    state["last_clear_ms"] = now
+                    if target_id != state["last_cleared_id"]:
+                        if log:
+                            self._debug(
+                                f"DeadTargetClear: cleared dead enemy (corpse) "
+                                f"target {target_id}."
+                            )
+                        _dead_target_clear_log("cleared_dead_enemy", target_id=int(target_id))
+                        state["last_cleared_id"] = int(target_id)
+                    return BehaviorTree.NodeState.RUNNING
+
+                # Valid non-enemy / live / dead-ally target, or throttled: leave
+                # it. Reset the de-dup id so the next distinct clear is logged.
+                if state["last_cleared_id"] != 0:
+                    state["last_cleared_id"] = 0
+                return BehaviorTree.NodeState.RUNNING
+            except Exception as exc:
+                try:
+                    _dead_target_clear_log("error", error=f"{type(exc).__name__}: {exc}")
+                except Exception:
+                    pass
+                return BehaviorTree.NodeState.RUNNING
+
+        return BehaviorTree(
+            BehaviorTree.ActionNode(
+                name="DeadTargetClearService",
+                action_fn=_tick,
+                aftercast_ms=0,
+            )
         )
 
     def _make_step_builder(self, step: RuntimeStepView) -> Callable[[], BehaviorTree]:

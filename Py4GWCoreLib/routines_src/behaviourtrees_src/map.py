@@ -802,7 +802,15 @@ class BTMap:
                         BehaviorTree.WaitUntilNode(name="WaitForMapLoadUntil",
                             condition_fn=lambda node: _map_arrival_check(node),
                             throttle_interval_ms=throttle_interval_ms,
-                            timeout_ms=timeout),
+                            timeout_ms=timeout,
+                            # GATED, default OFF: opt this map-load wait into the
+                            # "pause timeout while the player can't move" rule. It
+                            # only takes effect when the shared blackboard flag
+                            # options.pause_timeouts_in_combat is set; otherwise the
+                            # node's timeout behaves exactly as before. This lets a
+                            # camped/knockdown-heavy portal fight extend the zone
+                            # wait instead of timing the step (and the whole run) out.
+                            pause_timeout_when_blocked=True),
                         BehaviorTree.WaitForTimeNode(name="PostArrivalWait", duration_ms=post_arrival_wait_ms)
                     ]
                 )

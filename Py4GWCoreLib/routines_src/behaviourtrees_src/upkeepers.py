@@ -45,14 +45,23 @@ Docstring parsing rules
 
 from __future__ import annotations
 
+import json
+import os
+import time
+
 from ...Agent import Agent
+from ...AgentArray import AgentArray
 from ...GlobalCache import GLOBAL_CACHE
 from ...Map import Map
 from ...Player import Player
 from ...Py4GWcorelib import ConsoleLog, Console
+from ...UIManager import UIManager
 from ...Item import Bag
+from ...Item import Item
 from ...enums import CONSUMABLE_MODELID_TO_EFFECT_NAME
 from ...enums import SharedCommandType
+from ...enums_src.GameData_enums import Range
+from ...enums_src.Model_enums import GadgetModelID
 from ...enums_src.Model_enums import ModelID
 from ...py4gwcorelib_src.BehaviorTree import BehaviorTree
 from ..Checks import Checks
@@ -66,6 +75,27 @@ def _log(source: str, message: str, *, log: bool = False, message_type=Console.M
 
 def _fail_log(source: str, message: str, message_type=Console.MessageType.Warning) -> None:
     ConsoleLog(source, message, message_type, log=True)
+
+
+_CHEST_SERVICE_LOG_DIR = r"C:\Users\17274\code\py4gw\fresh\Logs\modular_bot"
+_CHEST_SERVICE_LOG_PATH = os.path.join(_CHEST_SERVICE_LOG_DIR, "chest_service.jsonl")
+
+
+def _chest_log(event: str, **fields) -> None:
+    """Append one JSON line per significant chest-service event (for offline debugging).
+
+    Runs regardless of the routine's ``log`` flag; wrapped fully in try/except so a logging
+    failure can never disturb the BT tick.
+    """
+    try:
+        os.makedirs(_CHEST_SERVICE_LOG_DIR, exist_ok=True)
+        obj = {"t": time.strftime("%H:%M:%S"), "event": event}
+        obj.update(fields)
+        with open(_CHEST_SERVICE_LOG_PATH, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(obj) + "\n")
+            fh.flush()
+    except Exception:
+        pass
 
 
 class BTUpkeepers:
@@ -1162,6 +1192,829 @@ class BTUpkeepers:
             BehaviorTree.ConditionNode(
                 name="ExplorableImpService",
                 condition_fn=_tick_explorable_imp_service,
+            )
+        )
+
+    @staticmethod
+    def LockedChestOpenerService(
+        key_model_ids=(22751, 25410),     # Lockpick, Dungeon_Key
+        extra_chest_gadget_ids=(),
+        scan_range: float = 1248.0,
+        interact_range: float = 200.0,
+        dialog_interval_ms: int = 1500,
+        open_timeout_ms: int = 30000,
+        loot_settle_ms: int = 4000,
+        window_grace_ms: int = 2500,
+        interact_retries: int = 1,
+        commit_timeout_ms: int = 20000,
+        hard_timeout_ms: int = 90000,
+        stall_abort_ms: int = 6000,
+        stall_progress_units: float = 30.0,
+        pickup_min_rarity: int = 2,
+        pickup_scan_range: float = Range.Spellcast.value,
+        pickup_item_timeout_ms: int = 6000,
+        log: bool = False,
+    ) -> BehaviorTree:
+        """
+        Build a background service tree that auto-opens nearby locked chests when a key is held.
+
+        When a CHEST_* gadget is in range and the inventory holds a Lockpick or Dungeon Key, the
+        service takes ownership of the bot by setting blackboard ``PAUSE_MOVEMENT`` (which makes the
+        planner's Move nodes self-pause), walks to the chest, interacts, answers the locked-chest
+        dialog, then scans the drops: it LOGS every dropped item (name/model/rarity-color/dist) and
+        explicitly PICKS UP any purple-or-rarer drop before releasing ownership so the HeroAI looter
+        can grab whatever's left.
+
+        Meta:
+          Expose: true
+          Audience: advanced
+          Display: Locked Chest Opener Service
+          Purpose: Run a background service that opens nearby locked chests using held keys.
+          UserDescription: Use this as a service tree when you want chests opened automatically during farming or dungeon flows.
+          Notes: Skips when no key is held, yields to combat, dedupes opened chests, and pauses route movement only while working a chest. After opening it logs every drop (rarity/color) and self-loots purple-or-rarer items (pickup_min_rarity, default 2=Purple), leaving white/blue to HeroAI. Chest of Burrows and other non-CHEST_* gadgets require extra_chest_gadget_ids. The commit timeout excludes time spent legitimately fighting the chest's enemy pack (so HeroAI can clear it first), with hard_timeout_ms as an absolute wall-clock backstop against endless spawns.
+        """
+        from ...Py4GWcorelib import Utils
+
+        PHASE_IDLE, PHASE_MOVE, PHASE_INTERACT, PHASE_DIALOG, PHASE_PICKUP, PHASE_LOOT = range(6)
+        # Rarity enum (Item_enums.Rarity): White=0, Blue=1, Purple=2, Gold=3, Green=4.
+        # purple-or-rarer (the keep set) == rarity value >= pickup_min_rarity (default 2).
+        keep_min_rarity = int(pickup_min_rarity)
+        state = {
+            "phase": PHASE_IDLE,
+            "chest_id": 0,
+            "opened_ids": set(),
+            "phase_started_ms": 0,
+            "committed_ms": 0,
+            "combat_ms": 0,
+            "last_tick_ms": 0,
+            "last_window_log_ms": 0,
+            "last_progress_log_ms": 0,
+            "last_dialog_ms": 0,
+            "last_move_ms": 0,
+            "seen_window": False,
+            "interacts": 0,
+            "combat_hold_logged": False,
+            # Loot-suppression bookkeeping: while moving to / opening a chest we ask the BottingTree
+            # HeroAI host to stop auto-looting (so HeroAI's PickUpLoot can't hijack Player.Move toward
+            # a corpse-pile drop and pin us); re-enabled when the chest opens (PHASE_PICKUP) and on
+            # every exit path. None == "we never touched the flag" (don't restore something we didn't set).
+            "loot_suppressed": False,
+            # PHASE_MOVE pathfinding bookkeeping (uses the same AutoPathing planner the route Move node
+            # uses). path_gen is the in-flight generator; path_points the resolved waypoint list.
+            "path_gen": None,
+            "path_points": None,
+            "path_index": 0,
+            "path_target": None,        # (cx, cy) the current path was planned to
+            "path_replan_ms": 0,        # last time we kicked off a fresh plan
+            # Stall-abort bookkeeping: smallest chest distance seen and when it last improved, so a
+            # clearly-stuck approach (no progress for stall_abort_ms of NON-combat time) bails fast
+            # instead of burning the whole commit_timeout.
+            "best_dist": None,
+            "best_dist_ms": 0,
+            # PHASE_PICKUP bookkeeping (reset on each fresh chest commit):
+            "pickup_queue": [],          # list of agent_ids of purple+ drops still to grab
+            "pickup_scanned": False,     # have we enumerated drops for this chest yet?
+            "pickup_target": 0,          # agent_id of the drop currently being walked-to
+            "pickup_target_started_ms": 0,
+            "pickup_last_move_ms": 0,
+        }
+        chest_gadget_ids = {e.value for e in GadgetModelID if e.name.startswith("CHEST_")}
+        chest_gadget_ids.update(int(g) for g in extra_chest_gadget_ids)
+
+        def _has_key() -> bool:
+            for mid in key_model_ids:
+                try:
+                    if GLOBAL_CACHE.Inventory.GetModelCount(int(mid)) > 0:
+                        return True
+                except Exception:
+                    pass
+            return False
+
+        def _find_chest() -> int:
+            try:
+                gadgets = AgentArray.GetGadgetArray()
+                gadgets = AgentArray.Filter.ByDistance(gadgets, Player.GetXY(), scan_range)
+                gadgets = AgentArray.Sort.ByDistance(gadgets, Player.GetXY())
+                for gid in gadgets:
+                    if int(gid) in state["opened_ids"]:
+                        continue
+                    if Agent.GetGadgetID(gid) in chest_gadget_ids:
+                        return int(gid)
+            except Exception:
+                pass
+            return 0
+
+        def _enemies_near() -> int:
+            """Count enemies within scan_range of the player (best-effort; 0 on any error)."""
+            try:
+                enemies = AgentArray.GetEnemyArray()
+                if not enemies:
+                    return 0
+                enemies = AgentArray.Filter.ByDistance(enemies, Player.GetXY(), scan_range)
+                return int(len(enemies))
+            except Exception:
+                return 0
+
+        def _enemies_detail() -> list:
+            """Return [{model, hp}] for up to 10 nearby enemies (for offline analysis)."""
+            try:
+                enemies = AgentArray.GetEnemyArray()
+                if not enemies:
+                    return []
+                enemies = AgentArray.Filter.ByDistance(enemies, Player.GetXY(), scan_range)
+                out = []
+                for eid in enemies[:10]:
+                    try:
+                        out.append({
+                            "model": int(Agent.GetModelID(eid)),
+                            "hp": round(float(Agent.GetHealth(eid)), 2),
+                        })
+                    except Exception:
+                        pass
+                return out
+            except Exception:
+                return []
+
+        def _chest_dist() -> float:
+            """Current player->chest distance (best-effort; -1.0 if it can't be computed)."""
+            try:
+                cid = int(state["chest_id"])
+                if cid == 0 or not Agent.IsValid(cid):
+                    return -1.0
+                _cx, _cy = Agent.GetXY(cid)
+                return round(float(Utils.Distance(Player.GetXY(), (_cx, _cy))), 1)
+            except Exception:
+                return -1.0
+
+        def _chest_gadget_state(gid: int) -> dict:
+            """Diagnostic capture of a chest gadget's raw state fields, to identify which one
+            distinguishes CLOSED from OPENED. Compare a chest's ``found`` (closed) values to its
+            ``opened`` values; the field that flips is the open/closed signal that ``_find_chest``
+            can then filter on to skip already-opened chests. Best-effort: {} on any error so
+            logging can never disturb the tick."""
+            try:
+                gid = int(gid)
+                return {
+                    "extra_type": int(Agent.GetGadgetAgentExtraType(gid)),
+                    "h00C4": int(Agent.GetGadgetAgenth00C4(gid)),
+                    "h00C8": int(Agent.GetGadgetAgenth00C8(gid)),
+                    "h00D4": [int(v) for v in (Agent.GetGadgetAgenth00D4(gid) or [])],
+                }
+            except Exception:
+                return {}
+
+        def _own(node, owned: bool) -> None:
+            node.blackboard["PAUSE_MOVEMENT"] = bool(owned)
+            node.blackboard["locked_chest_service_active"] = bool(owned)
+
+        def _enter(phase) -> None:
+            state["phase"] = phase
+            state["phase_started_ms"] = Utils.GetBaseTimestamp()
+
+        def _set_loot_suppressed(node, suppress: bool) -> None:
+            """Ask the BottingTree HeroAI host to stop/resume auto-looting while we work a chest.
+
+            Verified lever (traced through the BT stack): a node writes ``looting_enabled_request``
+            on the shared blackboard; ``BottingTreeTicksMixin._tick_heroai`` pops it and calls
+            ``SetLootingEnabled`` -> ``headless_heroai.SetLootingEnabled`` -> ``_headless_looting_enabled``,
+            which gates ``_handle_looting``/``_is_looting_routine_active`` in HeroAI's headless tree.
+            With it False, HeroAI stops issuing PickUpLoot so its looter can't override our Player.Move.
+
+            Idempotent and fully guarded; logs only on an actual transition so the log doesn't spam."""
+            try:
+                if bool(state["loot_suppressed"]) == bool(suppress):
+                    return
+                node.blackboard["looting_enabled_request"] = (not bool(suppress))
+                state["loot_suppressed"] = bool(suppress)
+                _chest_log(
+                    "loot_suppressed" if suppress else "loot_restored",
+                    chest_id=int(state["chest_id"]),
+                    phase=int(state["phase"]),
+                )
+            except Exception:
+                pass
+
+        def _reset_pathing() -> None:
+            """Clear the PHASE_MOVE pathfinding generator/waypoint state (best-effort)."""
+            state["path_gen"] = None
+            state["path_points"] = None
+            state["path_index"] = 0
+            state["path_target"] = None
+
+        def _ground_item_agents() -> list[int]:
+            """Item-agent ids of ground drops within pickup_scan_range of the player.
+
+            Sorted nearest-first; best-effort (empty list on any error)."""
+            try:
+                items = AgentArray.GetItemArray()
+                if not items:
+                    return []
+                items = AgentArray.Filter.ByDistance(items, Player.GetXY(), float(pickup_scan_range))
+                items = AgentArray.Sort.ByDistance(items, Player.GetXY())
+                return [int(a) for a in items]
+            except Exception:
+                return []
+
+        def _item_id_for_agent(agent_id: int) -> int:
+            """Resolve a ground item-agent id to its inventory-style item_id (0 on error)."""
+            try:
+                return int(Agent.GetItemAgentItemID(int(agent_id)) or 0)
+            except Exception:
+                return 0
+
+        def _drop_info(agent_id: int) -> dict:
+            """Best-effort descriptor for a ground drop: name/model_id/rarity value+color/dist/owner.
+
+            Never raises -- any field that can't be read is left as a safe default so the `drop`
+            log line is always emitted (with raw model_id/agent_id at minimum) per the brief."""
+            info = {
+                "agent_id": int(agent_id),
+                "item_id": 0,
+                "model_id": -1,
+                "item_name": "",
+                "rarity_value": -1,
+                "rarity": "unknown",
+                "owner_id": -1,
+                "dist": -1.0,
+            }
+            try:
+                _ax, _ay = Agent.GetXY(int(agent_id))
+                info["dist"] = round(float(Utils.Distance(Player.GetXY(), (_ax, _ay))), 1)
+            except Exception:
+                pass
+            try:
+                info["owner_id"] = int(Agent.GetItemAgentOwnerID(int(agent_id)))
+            except Exception:
+                pass
+            item_id = _item_id_for_agent(agent_id)
+            info["item_id"] = int(item_id)
+            if item_id <= 0:
+                return info
+            try:
+                info["model_id"] = int(Item.GetModelID(item_id))
+            except Exception:
+                pass
+            try:
+                Item.RequestName(item_id)
+                info["item_name"] = str(Item.GetName(item_id) or "")
+            except Exception:
+                pass
+            try:
+                rarity_value, rarity_name = Item.Rarity.GetRarity(item_id)
+                info["rarity_value"] = int(rarity_value)
+                info["rarity"] = str(rarity_name or "unknown").lower()
+            except Exception:
+                pass
+            return info
+
+        def _scan_and_queue_drops(chest_id: int) -> None:
+            """Log every drop and queue the purple-or-rarer (and unowned/own) ones for pickup."""
+            queue: list[int] = []
+            for agent_id in _ground_item_agents():
+                info = _drop_info(agent_id)
+                _chest_log(
+                    "drop",
+                    chest_id=int(chest_id),
+                    agent_id=int(info["agent_id"]),
+                    item_id=int(info["item_id"]),
+                    model_id=int(info["model_id"]),
+                    item_name=info["item_name"],
+                    rarity=info["rarity"],
+                    rarity_value=int(info["rarity_value"]),
+                    owner_id=int(info["owner_id"]),
+                    dist=info["dist"],
+                )
+                rarity_value = int(info["rarity_value"])
+                # owner_id 0 == unowned (free to loot); -1 == couldn't read (don't risk grabbing
+                # another player's drop). Matches the HeroAI looter's owner==0 lock rule.
+                owner_ok = int(info["owner_id"]) == 0
+                if rarity_value >= keep_min_rarity and owner_ok:
+                    queue.append(int(info["agent_id"]))
+                else:
+                    _chest_log(
+                        "drop_skipped",
+                        chest_id=int(chest_id),
+                        agent_id=int(info["agent_id"]),
+                        item_name=info["item_name"],
+                        rarity=info["rarity"],
+                        owner_id=int(info["owner_id"]),
+                    )
+            state["pickup_queue"] = queue
+            state["pickup_scanned"] = True
+
+        def _tick_locked_chest_opener_service(node: BehaviorTree.Node):
+            try:
+                # gate: only in a ready explorable, alive, and NOT while HeroAI owns combat
+                if not Map.IsExplorable() or Map.IsMapLoading() or not Map.IsMapReady():
+                    _set_loot_suppressed(node, False)
+                    _reset_pathing()
+                    _own(node, False)
+                    _enter(PHASE_IDLE)
+                    state["chest_id"] = 0
+                    return BehaviorTree.NodeState.RUNNING
+                if Agent.IsDead(Player.GetAgentID()):
+                    _set_loot_suppressed(node, False)
+                    _reset_pathing()
+                    _own(node, False)
+                    _enter(PHASE_IDLE)
+                    return BehaviorTree.NodeState.RUNNING
+
+                now = Utils.GetBaseTimestamp()
+                combat_active = bool(node.blackboard.get("COMBAT_ACTIVE", False))
+                committed = state["phase"] != PHASE_IDLE
+
+                # Accumulate combat_ms: while committed and fighting, this tick's elapsed time is
+                # "legitimate fight time" that must NOT count against the commit timeout. Clamp the
+                # delta so a paused/stalled tick can't inject a huge jump.
+                last_tick = int(state["last_tick_ms"])
+                tick_delta = 0
+                if last_tick > 0:
+                    tick_delta = max(0, min(1000, int(now) - last_tick))
+                if committed and combat_active:
+                    state["combat_ms"] = int(state["combat_ms"]) + tick_delta
+                state["last_tick_ms"] = int(now)
+
+                wall_held_ms = int(now - int(state["committed_ms"]))
+                noncombat_held_ms = wall_held_ms - int(state["combat_ms"])
+
+                # Hard backstop: absolute wall-clock cap (incl. combat). Protects against an
+                # endless-spawn pack holding the route forever. Fires in any committed phase that is
+                # still trying to reach/open the chest (NOT the post-open PHASE_PICKUP/PHASE_LOOT).
+                if (
+                    committed
+                    and state["phase"] not in (PHASE_PICKUP, PHASE_LOOT)
+                    and wall_held_ms > hard_timeout_ms
+                ):
+                    state["opened_ids"].add(state["chest_id"])
+                    _chest_log(
+                        "hard_timeout",
+                        chest_id=int(state["chest_id"]),
+                        phase=int(state["phase"]),
+                        held_ms=wall_held_ms,
+                        combat_ms=int(state["combat_ms"]),
+                        dist=_chest_dist(),
+                        combat_active=combat_active,
+                        enemies_near=_enemies_near(),
+                    )
+                    if log:
+                        _fail_log(
+                            "LockedChestOpenerService",
+                            f"Hard timeout on chest agent {state['chest_id']}; giving up and releasing route.",
+                        )
+                    _set_loot_suppressed(node, False)
+                    _reset_pathing()
+                    _own(node, False)
+                    _enter(PHASE_IDLE)
+                    state["chest_id"] = 0
+                    state["combat_hold_logged"] = False
+                    return BehaviorTree.NodeState.RUNNING
+
+                # Commit timeout: while committed to a chest (and not yet picking up / looting), never
+                # hold the route paused forever -- give up on an unreachable or stuck chest. Combat
+                # time is EXCLUDED (subtracted via combat_ms) so legitimately fighting the chest's
+                # enemy pack never trips this; only a sustained NON-combat stall does. The post-open
+                # PHASE_PICKUP/PHASE_LOOT have their own per-item bound and are excluded here. Checked
+                # before the combat gate so the accounting stays consistent every tick.
+                if (
+                    committed
+                    and state["phase"] not in (PHASE_PICKUP, PHASE_LOOT)
+                    and noncombat_held_ms > commit_timeout_ms
+                ):
+                    state["opened_ids"].add(state["chest_id"])
+                    _nearby = _enemies_detail()
+                    _chest_log(
+                        "commit_timeout",
+                        chest_id=int(state["chest_id"]),
+                        phase=int(state["phase"]),
+                        held_ms=wall_held_ms,
+                        noncombat_held_ms=noncombat_held_ms,
+                        combat_ms=int(state["combat_ms"]),
+                        dist=_chest_dist(),
+                        combat_active=combat_active,
+                        enemies_near=len(_nearby),
+                        enemies=_nearby,
+                    )
+                    if log:
+                        _fail_log(
+                            "LockedChestOpenerService",
+                            f"Commit timeout on chest agent {state['chest_id']}; giving up and releasing route.",
+                        )
+                    _set_loot_suppressed(node, False)
+                    _reset_pathing()
+                    _own(node, False)
+                    _enter(PHASE_IDLE)
+                    state["chest_id"] = 0
+                    state["combat_hold_logged"] = False
+                    return BehaviorTree.NodeState.RUNNING
+
+                if combat_active:
+                    if state["phase"] != PHASE_IDLE:
+                        # Committed to a chest: KEEP the route paused so combat can't pull us
+                        # toward the next waypoint. PAUSE_MOVEMENT only gates the route's Move
+                        # node, not HeroAI's own combat movement, so HeroAI still fights in place.
+                        # Do NOT advance MOVE/INTERACT/DIALOG while in combat; resume after it clears.
+                        _own(node, True)
+                        if not state["combat_hold_logged"]:
+                            state["combat_hold_logged"] = True
+                            _nearby = _enemies_detail()
+                            _chest_log(
+                                "combat_hold",
+                                chest_id=int(state["chest_id"]),
+                                phase=int(state["phase"]),
+                                dist=_chest_dist(),
+                                enemies_near=len(_nearby),
+                                enemies=_nearby,
+                            )
+                    else:
+                        # Not committed: leave the route free; don't grab a chest mid-combat.
+                        _own(node, False)
+                        state["combat_hold_logged"] = False
+                    return BehaviorTree.NodeState.RUNNING
+
+                # combat cleared this tick -> allow a fresh combat_hold log on the next episode
+                state["combat_hold_logged"] = False
+
+                if state["phase"] == PHASE_IDLE:
+                    if not _has_key():
+                        return BehaviorTree.NodeState.RUNNING
+                    chest = _find_chest()
+                    if chest == 0:
+                        return BehaviorTree.NodeState.RUNNING
+                    state["chest_id"] = chest
+                    state["interacts"] = 0
+                    state["seen_window"] = False
+                    state["committed_ms"] = int(now)
+                    state["combat_ms"] = 0
+                    state["last_progress_log_ms"] = 0
+                    state["last_window_log_ms"] = 0
+                    state["combat_hold_logged"] = False
+                    state["pickup_queue"] = []
+                    state["pickup_scanned"] = False
+                    state["pickup_target"] = 0
+                    state["pickup_target_started_ms"] = 0
+                    state["pickup_last_move_ms"] = 0
+                    _reset_pathing()
+                    state["best_dist"] = None
+                    state["best_dist_ms"] = int(now)
+                    _own(node, True)
+                    # Suppress HeroAI auto-loot for the whole reach/open phase so it can't hijack our
+                    # Player.Move toward a corpse-pile drop and pin us; restored when the chest opens.
+                    _set_loot_suppressed(node, True)
+                    _enter(PHASE_MOVE)
+                    try:
+                        _fx, _fy = Agent.GetXY(chest)
+                        _found_dist = Utils.Distance(Player.GetXY(), (_fx, _fy))
+                    except Exception:
+                        _found_dist = 0
+                    _chest_log("found", chest_id=int(chest), dist=round(float(_found_dist), 1), **_chest_gadget_state(chest))
+                    if log:
+                        _log(
+                            "LockedChestOpenerService",
+                            f"Found locked chest agent {chest}; moving to open it.",
+                            message_type=Console.MessageType.Info,
+                            log=log,
+                        )
+                    return BehaviorTree.NodeState.RUNNING
+
+                chest = state["chest_id"]
+                # In the post-open phases (PICKUP/LOOT) the chest gadget may already be invalid; the
+                # chest is open and we only care about the ground drops now, so don't abort on it.
+                post_open = state["phase"] in (PHASE_PICKUP, PHASE_LOOT)
+                if not post_open and not Agent.IsValid(chest):
+                    _set_loot_suppressed(node, False)
+                    _reset_pathing()
+                    _own(node, False)
+                    _enter(PHASE_IDLE)
+                    return BehaviorTree.NodeState.RUNNING
+
+                if post_open:
+                    cx, cy = (0.0, 0.0)
+                    dist = -1.0
+                else:
+                    cx, cy = Agent.GetXY(chest)
+                    dist = Utils.Distance(Player.GetXY(), (cx, cy))
+
+                if state["phase"] == PHASE_MOVE:
+                    if now - int(state["last_progress_log_ms"]) >= 3000:
+                        state["last_progress_log_ms"] = int(now)
+                        _chest_log(
+                            "progress",
+                            chest_id=int(chest),
+                            dist=round(float(dist), 1),
+                            wp=int(state["path_index"]),
+                            wp_count=int(len(state["path_points"]) if state["path_points"] else 0),
+                        )
+
+                    # --- fast stall-abort -----------------------------------------------------
+                    # Track the smallest chest distance seen. PHASE_MOVE only runs when combat is
+                    # clear (the combat gate above returns first while fighting), so elapsed here is
+                    # genuine NON-combat time. If best distance hasn't improved by > stall_progress_units
+                    # for stall_abort_ms, we're wedged against geometry the planner can't get us past --
+                    # bail now instead of holding the route paused for the full commit_timeout.
+                    try:
+                        if state["best_dist"] is None or float(dist) < float(state["best_dist"]) - float(stall_progress_units):
+                            state["best_dist"] = float(dist)
+                            state["best_dist_ms"] = int(now)
+                        elif (
+                            stall_abort_ms > 0
+                            and dist > interact_range
+                            and (int(now) - int(state["best_dist_ms"])) > int(stall_abort_ms)
+                        ):
+                            state["opened_ids"].add(int(chest))
+                            _chest_log(
+                                "stall_abort",
+                                chest_id=int(chest),
+                                phase=int(state["phase"]),
+                                dist=round(float(dist), 1),
+                                best_dist=round(float(state["best_dist"]), 1),
+                                stuck_ms=int(now) - int(state["best_dist_ms"]),
+                                wp=int(state["path_index"]),
+                                wp_count=int(len(state["path_points"]) if state["path_points"] else 0),
+                            )
+                            if log:
+                                _fail_log(
+                                    "LockedChestOpenerService",
+                                    f"Stall abort on chest agent {chest} (stuck at dist {round(float(dist),1)}); releasing route.",
+                                )
+                            _set_loot_suppressed(node, False)
+                            _reset_pathing()
+                            _own(node, False)
+                            _enter(PHASE_IDLE)
+                            state["chest_id"] = 0
+                            state["combat_hold_logged"] = False
+                            return BehaviorTree.NodeState.RUNNING
+                    except Exception:
+                        pass
+
+                    if dist <= interact_range:
+                        _chest_log("move_done", chest_id=int(chest), dist=round(float(dist), 1))
+                        _reset_pathing()
+                        _enter(PHASE_INTERACT)
+                        return BehaviorTree.NodeState.RUNNING
+
+                    # --- pathfinding move -----------------------------------------------------
+                    # Walk to the chest along a PATHFOUND route (the same AutoPathing planner the
+                    # route's Move node uses) instead of a single raw Player.Move(cx, cy), which is a
+                    # DIRECT move with no navigation and walks straight into walls after big fights.
+                    try:
+                        from ...Pathing import AutoPathing
+
+                        target = state["path_target"]
+                        chest_moved = (
+                            target is None
+                            or abs(float(cx) - float(target[0])) > float(interact_range)
+                            or abs(float(cy) - float(target[1])) > float(interact_range)
+                        )
+
+                        # (Re)kick a plan if we have none, the chest drifted, or our waypoints ran out
+                        # before reaching interact range. Throttle replans so a failing plan can't spin.
+                        need_plan = (
+                            state["path_gen"] is None
+                            and state["path_points"] is None
+                        ) or (
+                            state["path_points"] is not None
+                            and state["path_index"] >= len(state["path_points"])
+                        ) or chest_moved
+                        if need_plan and (int(now) - int(state["path_replan_ms"]) >= 1500 or state["path_target"] is None):
+                            state["path_gen"] = AutoPathing().get_path_to(float(cx), float(cy), margin=250)
+                            state["path_points"] = None
+                            state["path_index"] = 0
+                            state["path_target"] = (float(cx), float(cy))
+                            state["path_replan_ms"] = int(now)
+                            _chest_log("pathing", chest_id=int(chest), event="plan_start", dist=round(float(dist), 1))
+
+                        # Drive the planner generator one step per tick; on StopIteration the .value is
+                        # the resolved [(x, y), ...] waypoint list (empty on planner failure).
+                        if state["path_gen"] is not None:
+                            try:
+                                next(state["path_gen"])
+                            except StopIteration as path_result:
+                                pts = list(path_result.value or [])
+                                state["path_gen"] = None
+                                state["path_points"] = pts
+                                state["path_index"] = 0
+                                _chest_log("pathing", chest_id=int(chest), event="plan_done", wp_count=int(len(pts)))
+                            # still resolving the path this tick
+                            if state["path_gen"] is not None:
+                                return BehaviorTree.NodeState.RUNNING
+
+                        pts = state["path_points"]
+                        if pts:
+                            # advance past waypoints we're already on top of
+                            while state["path_index"] < len(pts):
+                                wx, wy = pts[state["path_index"]]
+                                if Utils.Distance(Player.GetXY(), (wx, wy)) <= interact_range:
+                                    state["path_index"] += 1
+                                else:
+                                    break
+                            if state["path_index"] < len(pts):
+                                wx, wy = pts[state["path_index"]]
+                                if int(now) - int(state["last_move_ms"]) >= 500:
+                                    Player.Move(float(wx), float(wy))
+                                    state["last_move_ms"] = int(now)
+                                return BehaviorTree.NodeState.RUNNING
+                            # waypoints exhausted but not yet in interact range -> fall through to
+                            # re-plan next tick (need_plan picks it up); nudge straight meanwhile.
+
+                        # No usable path yet (planner failed/empty) -> fall back to the direct move so
+                        # near/LOS chests still work exactly as before.
+                        if int(now) - int(state["last_move_ms"]) >= 500:
+                            Player.Move(float(cx), float(cy))
+                            state["last_move_ms"] = int(now)
+                    except Exception:
+                        # Pathing fault must never break the tick: fall back to the original direct move.
+                        try:
+                            if int(now) - int(state["last_move_ms"]) >= 500:
+                                Player.Move(float(cx), float(cy))
+                                state["last_move_ms"] = int(now)
+                        except Exception:
+                            pass
+                    return BehaviorTree.NodeState.RUNNING
+
+                if state["phase"] == PHASE_INTERACT:
+                    Player.Interact(chest, False)
+                    state["seen_window"] = False
+                    state["interacts"] = int(state["interacts"]) + 1
+                    _chest_log("interact", chest_id=int(chest), interacts=int(state["interacts"]))
+                    _enter(PHASE_DIALOG)
+                    state["last_dialog_ms"] = 0
+                    return BehaviorTree.NodeState.RUNNING
+
+                if state["phase"] == PHASE_DIALOG:
+                    if now - int(state["last_window_log_ms"]) >= 2000:
+                        state["last_window_log_ms"] = int(now)
+                        try:
+                            _win_visible = bool(UIManager.IsLockedChestWindowVisible())
+                        except Exception:
+                            _win_visible = False
+                        _chest_log(
+                            "window_check",
+                            chest_id=int(chest),
+                            phase=int(state["phase"]),
+                            is_visible=_win_visible,
+                        )
+                    if now - int(state["phase_started_ms"]) > open_timeout_ms:
+                        state["opened_ids"].add(chest)
+                        _set_loot_suppressed(node, False)
+                        _reset_pathing()
+                        _own(node, False)
+                        _enter(PHASE_IDLE)
+                        _chest_log("timeout", chest_id=int(chest))
+                        if log:
+                            _fail_log(
+                                "LockedChestOpenerService",
+                                f"Timed out opening chest agent {chest}; skipping it.",
+                            )
+                        return BehaviorTree.NodeState.RUNNING
+                    if UIManager.IsLockedChestWindowVisible():
+                        if not state["seen_window"]:
+                            state["seen_window"] = True
+                            _chest_log("window_seen", chest_id=int(chest))
+                        if now - int(state["last_dialog_ms"]) >= dialog_interval_ms:
+                            Player.SendDialog(2)
+                            state["last_dialog_ms"] = int(now)
+                            _chest_log("dialog_sent", chest_id=int(chest))
+                        return BehaviorTree.NodeState.RUNNING
+                    # window not visible right now
+                    if state["seen_window"]:
+                        # window was up and is now gone -> chest opened. Re-enable HeroAI looting now
+                        # so the chest's own drops get looted (we still self-loot purple+ in PHASE_PICKUP).
+                        state["opened_ids"].add(chest)
+                        _set_loot_suppressed(node, False)
+                        _chest_log("opened", chest_id=int(chest), **_chest_gadget_state(chest))
+                        _enter(PHASE_PICKUP)
+                        return BehaviorTree.NodeState.RUNNING
+                    if now - int(state["phase_started_ms"]) < window_grace_ms:
+                        # keep waiting for the window to appear; do NOT assume opened yet
+                        return BehaviorTree.NodeState.RUNNING
+                    if int(state["interacts"]) <= interact_retries:
+                        # retry the interact once -- handles a missed first interact
+                        Player.Interact(chest, False)
+                        state["interacts"] = int(state["interacts"]) + 1
+                        _enter(PHASE_DIALOG)
+                        _chest_log("interact", chest_id=int(chest), interacts=int(state["interacts"]))
+                        return BehaviorTree.NodeState.RUNNING
+                    # no window after grace + retry: treat as opened / not actually locked
+                    state["opened_ids"].add(chest)
+                    _set_loot_suppressed(node, False)
+                    _chest_log("no_key_skip", chest_id=int(chest))
+                    _enter(PHASE_PICKUP)
+                    return BehaviorTree.NodeState.RUNNING
+
+                if state["phase"] == PHASE_PICKUP:
+                    # We still OWN the bot here (PAUSE_MOVEMENT held) so the route can't walk us off
+                    # the drops while we self-loot the purple-or-rarer ones. Drops take a beat to hit
+                    # the ground after the chest opens, so wait window_grace_ms before the first scan.
+                    if not state["pickup_scanned"]:
+                        if now - int(state["phase_started_ms"]) < window_grace_ms:
+                            return BehaviorTree.NodeState.RUNNING
+                        _scan_and_queue_drops(chest)
+                        _chest_log(
+                            "pickup_scan_done",
+                            chest_id=int(chest),
+                            keep_count=int(len(state["pickup_queue"])),
+                        )
+                        if not state["pickup_queue"]:
+                            _enter(PHASE_LOOT)
+                            return BehaviorTree.NodeState.RUNNING
+
+                    # No active pickup target -> pop the next queued purple+ drop.
+                    if int(state["pickup_target"]) == 0:
+                        # drop any already-gone agents off the front of the queue
+                        target = 0
+                        while state["pickup_queue"]:
+                            candidate = int(state["pickup_queue"].pop(0))
+                            if candidate != 0 and Agent.IsValid(candidate):
+                                target = candidate
+                                break
+                        if target == 0:
+                            _chest_log("pickup_all_done", chest_id=int(chest))
+                            _enter(PHASE_LOOT)
+                            return BehaviorTree.NodeState.RUNNING
+                        state["pickup_target"] = target
+                        state["pickup_target_started_ms"] = int(now)
+                        state["pickup_last_move_ms"] = 0
+                        _pi = _drop_info(target)
+                        _chest_log(
+                            "pickup_attempt",
+                            chest_id=int(chest),
+                            agent_id=int(target),
+                            item_name=_pi["item_name"],
+                            rarity=_pi["rarity"],
+                            dist=_pi["dist"],
+                        )
+                        return BehaviorTree.NodeState.RUNNING
+
+                    target = int(state["pickup_target"])
+
+                    # Gone from the ground item array -> we (or someone) grabbed it. Success.
+                    try:
+                        still_on_ground = target in AgentArray.GetItemArray()
+                    except Exception:
+                        still_on_ground = False
+                    if not still_on_ground or not Agent.IsValid(target):
+                        _pi = _drop_info(target)
+                        _chest_log(
+                            "pickup_done",
+                            chest_id=int(chest),
+                            agent_id=int(target),
+                            item_name=_pi["item_name"],
+                        )
+                        state["pickup_target"] = 0
+                        return BehaviorTree.NodeState.RUNNING
+
+                    # Per-item timeout so a blocked/unreachable drop can't hang the service.
+                    if now - int(state["pickup_target_started_ms"]) > pickup_item_timeout_ms:
+                        _chest_log(
+                            "pickup_failed",
+                            chest_id=int(chest),
+                            agent_id=int(target),
+                            reason="timeout",
+                            dist=round(float(Utils.Distance(Player.GetXY(), Agent.GetXY(target))), 1),
+                        )
+                        state["pickup_target"] = 0
+                        return BehaviorTree.NodeState.RUNNING
+
+                    # Walk to the drop, then interact to loot it (same primitives the chest move uses).
+                    try:
+                        ix, iy = Agent.GetXY(target)
+                    except Exception:
+                        _chest_log("pickup_failed", chest_id=int(chest), agent_id=int(target), reason="no_xy")
+                        state["pickup_target"] = 0
+                        return BehaviorTree.NodeState.RUNNING
+                    idist = Utils.Distance(Player.GetXY(), (ix, iy))
+                    if idist <= interact_range:
+                        Player.Interact(target, False)
+                    elif now - int(state["pickup_last_move_ms"]) >= 500:
+                        Player.Move(ix, iy)
+                        state["pickup_last_move_ms"] = int(now)
+                    return BehaviorTree.NodeState.RUNNING
+
+                if state["phase"] == PHASE_LOOT:
+                    _set_loot_suppressed(node, False)   # ensure HeroAI looting is back on
+                    _own(node, False)   # hand off drops to HeroAI looter
+                    if now - int(state["phase_started_ms"]) >= loot_settle_ms:
+                        _chest_log("loot_done", chest_id=int(chest))
+                        state["chest_id"] = 0
+                        _enter(PHASE_IDLE)
+                    return BehaviorTree.NodeState.RUNNING
+            except Exception:
+                # A service fault must NEVER break the BT tick and must NEVER leave HeroAI looting
+                # stuck off. Best-effort release ownership and restore looting.
+                try:
+                    _set_loot_suppressed(node, False)
+                except Exception:
+                    pass
+                try:
+                    _own(node, False)
+                except Exception:
+                    pass
+            return BehaviorTree.NodeState.RUNNING
+
+        return BehaviorTree(
+            BehaviorTree.ConditionNode(
+                name="LockedChestOpenerService",
+                condition_fn=_tick_locked_chest_opener_service,
             )
         )
 

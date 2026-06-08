@@ -163,6 +163,7 @@ class BTMovement:
         flag_heroes_to_waypoint: bool = False,
         log: bool = False,
         path_points_override: list[tuple[float, float]] | None = None,
+        clear_target: bool = False,
     ) -> BehaviorTree:
         """
         Build a tree that moves the player to target coordinates using autopathing and runtime recovery logic.
@@ -669,6 +670,27 @@ class BTMovement:
                 state["last_progress_ms"] = now
                 state["last_move_point"] = None
 
+            # GATED, default OFF: when clear_target is set (MoveAndExitMap opts in
+            # so the bot reaches a map portal with NO target), keep the player's
+            # target cleared on every tick where the node is actively walking and
+            # NOT in combat. Reaching this point means _get_pause_reason returned
+            # "" this tick, so with pause_on_combat=True we are already out of
+            # combat; the explicit COMBAT_ACTIVE guard also covers the
+            # pause_on_combat=False case so HeroAI can still fight near the portal.
+            # ChangeTarget(0) is always assertion-safe (target 0 is never a stale
+            # agent), preventing the AvSelect crash when old-map agents despawn
+            # mid-zone (Python does not tick during the loading screen, so the
+            # stale target MUST be cleared before the bot touches the portal).
+            # With clear_target=False this whole block is skipped, leaving every
+            # existing Move caller byte-for-byte unchanged. Fully guarded so a
+            # fault can never break movement.
+            if clear_target:
+                try:
+                    if not bool(node.blackboard.get("COMBAT_ACTIVE", False)):
+                        Player.ChangeTarget(0)
+                except Exception:
+                    pass
+
             if state["path_points"] is None or state["path_index"] >= len(state["path_points"]):
                 if log:
                     _log("Move", "Movement finished with no remaining path points.", message_type=Console.MessageType.Success, log=log)
@@ -840,6 +862,28 @@ class BTMovement:
 
             pause_reason: str = _get_pause_reason(node)
             is_paused: bool = bool(pause_reason)
+
+            # GATED, default OFF: when the recipe sets
+            # options.pause_timeouts_in_combat == true (mirrored onto the shared
+            # blackboard by the runner), also treat the frame as PAUSED for
+            # timeout purposes whenever the player CANNOT move — COMBAT_ACTIVE,
+            # knocked down, or dead. The existing _get_pause_reason only pauses on
+            # combat (and only with pause_on_combat) and on death; a knockdown
+            # gauntlet that flickers COMBAT_ACTIVE false would otherwise keep
+            # accruing the budget and time the step out mid-fight. With the gate
+            # absent/false this whole block is skipped, leaving the default path
+            # byte-for-byte unchanged. Fully guarded so a fault can never break
+            # the timeout watcher.
+            if not is_paused:
+                try:
+                    if bool(node.blackboard.get("pause_timeouts_in_combat", False)) and (
+                        bool(node.blackboard.get("COMBAT_ACTIVE", False))
+                        or Checks.Player.IsKnockedDown()
+                        or Checks.Player.IsDead()
+                    ):
+                        is_paused = True
+                except Exception:
+                    pass
 
             now: int = Utils.GetBaseTimestamp()
 
@@ -1230,6 +1274,9 @@ class BTMovement:
         clear_area_radius: float = Range.Spirit.value,
         pause_on_combat: bool = True,
         flag_heroes_to_waypoint: bool = False,
+        until_clear: bool = False,
+        until_clear_range: float = 1200.0,
+        until_clear_settle_ms: int = 2000,
     ) -> BehaviorTree:
         """
         Build a tree that walks a path and clears enemies around each point.
@@ -1240,11 +1287,11 @@ class BTMovement:
           Display: Move And Kill Path
           Purpose: Walk through path points and clear enemies around each point.
           UserDescription: Use this when a route should advance point by point while clearing nearby enemies.
-          Notes: A single point collapses to the existing move-and-kill routine.
+          Notes: A single point collapses to the existing move-and-kill routine. When until_clear is set the whole path short-circuits to SUCCESS once combat has been engaged and no live enemies remain within range for a settle window.
         """
         from .player import BTPlayer
 
-        return BTMovement._build_path_tree(
+        kill_path = BTMovement._build_path_tree(
             "MoveAndKillPath",
             pos,
             lambda point: BTMovement.MoveAndKill(
@@ -1253,6 +1300,82 @@ class BTMovement:
                 pause_on_combat=pause_on_combat,
                 flag_heroes_to_waypoint=flag_heroes_to_waypoint,
             ),
+        )
+
+        if not until_clear:
+            return kill_path
+
+        # Early-exit wrapper that spans the WHOLE path. A Selector ticks the
+        # guard before the kill-path each tick: while the guard FAILs the path
+        # keeps advancing, and the moment the guard returns SUCCESS the Selector
+        # short-circuits SUCCESS (the remaining waypoints / "victory laps" are
+        # skipped). The guard only succeeds once combat has been ENGAGED at
+        # least once during this route AND zero live enemies remain within
+        # range, sustained for a settle window so a mid-fight lull won't trip it.
+        guard_state: dict[str, Any] = {"engaged": False, "clear_since_ms": None}
+
+        def _until_clear_guard(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+            try:
+                from ...Py4GWcorelib import Utils
+                from ...AgentArray import AgentArray
+
+                # (a) track that combat has started at some point on this route.
+                if bool(node.blackboard.get("COMBAT_ACTIVE", False)):
+                    guard_state["engaged"] = True
+
+                if not guard_state["engaged"]:
+                    guard_state["clear_since_ms"] = None
+                    return BehaviorTree.NodeState.FAILURE
+
+                # (b) count LIVE enemies (hp > 0, not a corpse) within range.
+                live_near = 0
+                try:
+                    enemies = AgentArray.GetEnemyArray()
+                    if enemies:
+                        enemies = AgentArray.Filter.ByDistance(
+                            enemies, Player.GetXY(), until_clear_range
+                        )
+                        for eid in enemies:
+                            try:
+                                if Agent.IsAlive(eid) and not Agent.IsDead(eid):
+                                    live_near += 1
+                            except Exception:
+                                pass
+                except Exception:
+                    # On any enemy-scan fault, treat as "not clear" so we never
+                    # exit the route early on bad data.
+                    guard_state["clear_since_ms"] = None
+                    return BehaviorTree.NodeState.FAILURE
+
+                now = int(Utils.GetBaseTimestamp())
+                if live_near > 0:
+                    guard_state["clear_since_ms"] = None
+                    return BehaviorTree.NodeState.FAILURE
+
+                # Zero live enemies: start / continue the settle timer.
+                if guard_state["clear_since_ms"] is None:
+                    guard_state["clear_since_ms"] = now
+                    return BehaviorTree.NodeState.FAILURE
+
+                if now - int(guard_state["clear_since_ms"]) >= int(until_clear_settle_ms):
+                    return BehaviorTree.NodeState.SUCCESS
+                return BehaviorTree.NodeState.FAILURE
+            except Exception:
+                # Any unexpected fault must not break movement: fall through to
+                # the kill-path by reporting "not yet clear".
+                return BehaviorTree.NodeState.FAILURE
+
+        return BehaviorTree(
+            BehaviorTree.SelectorNode(
+                name="MoveAndKillPathUntilClear",
+                children=[
+                    BehaviorTree.ActionNode(
+                        action_fn=_until_clear_guard,
+                        name="MoveAndKillPathUntilClearGuard",
+                    ),
+                    kill_path,
+                ],
+            )
         )
 
     @staticmethod
@@ -1670,6 +1793,7 @@ class BTMovement:
                 pause_on_combat=pause_on_combat,
                 flag_heroes_to_waypoint=flag_heroes_to_waypoint,
                 log=log,
+                clear_target=True,
             ),
             BTMap.WaitforMapLoad(
                 map_id=resolved_map_id,

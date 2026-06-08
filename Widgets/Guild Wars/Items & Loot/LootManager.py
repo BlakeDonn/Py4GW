@@ -310,7 +310,7 @@ def load_loot_config_from(path: str):
 
 # --- Setup ---
 def setup():
-    global initialized, loot_items, last_config_timestamp
+    global initialized, loot_items, last_config_timestamp, last_rarity_timestamp
 
     if not initialized:
         _raw_catalog = load_modelid_drop_data()
@@ -356,6 +356,8 @@ def setup():
         
         if os.path.exists(CONFIG_FILE):
             last_config_timestamp = os.path.getmtime(CONFIG_FILE)
+        if os.path.exists(RARITY_FILTER_DATA_FILE):
+            last_rarity_timestamp = os.path.getmtime(RARITY_FILTER_DATA_FILE)
         initialized = True
 
 def setup_dye_whitelist():

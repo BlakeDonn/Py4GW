@@ -323,7 +323,11 @@ class BTParty:
 
             existing_heroes = set()
             for hero in Party.GetHeroes() or []:
-                hid = int(getattr(hero, "hero_id", 0) or 0)
+                raw_hero_id = getattr(hero, "hero_id", 0)
+                try:
+                    hid = int(raw_hero_id.GetID()) if hasattr(raw_hero_id, "GetID") else int(raw_hero_id or 0)
+                except Exception:
+                    hid = 0
                 if hid > 0:
                     existing_heroes.add(hid)
 
