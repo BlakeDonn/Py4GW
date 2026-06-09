@@ -64,7 +64,7 @@ _runner: BTRecipeRunner | None = None
 _status = ""
 _last_recipe = ""
 _loop = False
-_debug_logging = False
+_debug_logging = True
 _preview_step_index = 0
 _start_step_index = 0
 _draw_move_path = True
@@ -108,6 +108,26 @@ try:
 except Exception:
     _RunTelemetry = None
     _collect_snapshot = None
+
+# --- live per-area split timer (ADDITIVE; pure logic in scripts/ecto_bot) -----
+# SplitTimer accumulates time per dungeon level (map id -> friendly label) from a
+# per-frame area feed. Guarded so a missing package just no-ops the panel. The
+# scripts/ dir was already put on sys.path by the telemetry block above.
+_split_timer = None        # SplitTimer instance while a run is active
+_SplitTimer = None
+_area_label = None
+_fmt_clock = None
+_fmt_dur_ms = None
+try:
+    from ecto_bot.splits import SplitTimer as _SplitTimer
+    from ecto_bot.splits import area_label as _area_label
+    from ecto_bot.splits import fmt_clock as _fmt_clock
+    from ecto_bot.splits import fmt_dur_ms as _fmt_dur_ms
+except Exception:
+    _SplitTimer = None
+    _area_label = None
+    _fmt_clock = None
+    _fmt_dur_ms = None
 
 
 def _telemetry_open(recipe: str) -> None:
@@ -173,6 +193,61 @@ def _telemetry_close(reason: str = "") -> None:
         except Exception:
             pass
     _telemetry_fh = None
+
+
+def _splits_open() -> None:
+    """Fresh split timer for a new run. Never raises."""
+    global _split_timer
+    _split_timer = None
+    if _SplitTimer is None:
+        return
+    try:
+        _split_timer = _SplitTimer(clock=time.time)
+    except Exception:
+        _split_timer = None
+
+
+def _splits_sample() -> None:
+    """Feed the current dungeon level (area) to the timer. Never raises."""
+    if _split_timer is None or _area_label is None:
+        return
+    try:
+        mid = int(Map.GetMapID() or 0)
+    except Exception:
+        mid = 0
+    name = ""
+    try:
+        name = str(Map.GetMapName() or "")
+    except Exception:
+        name = ""
+    try:
+        _split_timer.update(_area_label(mid, name))
+    except Exception:
+        pass
+
+
+def _splits_close(reason: str = "") -> None:
+    """Finalize the running split and dump the final splits to the state log.
+
+    Must be called BEFORE _state_log_close so the 'splits' event lands in the
+    still-open per-run state file. Never raises.
+    """
+    if _split_timer is None:
+        return
+    try:
+        _split_timer.finalize()
+    except Exception:
+        pass
+    try:
+        rows = [
+            {"label": s.get("label"),
+             "ms": int(round(float(s.get("duration", 0.0)) * 1000.0))}
+            for s in _split_timer.completed()
+        ]
+        total_ms = int(round(float(_split_timer.total()) * 1000.0))
+        _state_log_event("splits", reason=reason or "closed", total_ms=total_ms, splits=rows)
+    except Exception:
+        pass
 
 
 # --- in-game Console mirror (tee every Console.Log to a JSONL file) -----------
@@ -750,6 +825,7 @@ def _start_selected_recipe() -> None:
         _runner = runner
         _state_log_open(relative_path)
         _telemetry_open(relative_path)
+        _splits_open()
         _last_recipe = relative_path
         _status = f"Started {relative_path}."
     except Exception as exc:
@@ -757,10 +833,35 @@ def _start_selected_recipe() -> None:
         _status = f"Start failed: {exc}"
 
 
+def _hard_stop_player() -> None:
+    """Belt-and-suspenders so Stop TRULY halts the character.
+
+    The recovery services can leave the player's target parked on SELF
+    (clear_dead_target.retarget_self_on_death) or on a stale enemy; combined with HeroAI
+    still re-acquiring, that keeps the player jittering after the tree has already stopped.
+    Drop the target and issue a stop-in-place. Fully guarded — never raises.
+    """
+    try:
+        from Py4GWCoreLib import Player
+    except Exception:
+        return
+    try:
+        Player.ChangeTarget(0)        # 0 is never a stale agent -> assertion-safe
+    except Exception:
+        pass
+    try:
+        x, y = Player.GetXY()
+        Player.Move(float(x), float(y))   # move-to-self cancels any in-flight walk
+    except Exception:
+        pass
+
+
 def _stop_runner() -> None:
     global _status
     if _runner is not None:
         _runner.stop()
+    _hard_stop_player()
+    _splits_close("manual_stop")
     _state_log_close("manual_stop")
     _telemetry_close("manual_stop")
     _status = "Stopped."
@@ -1158,6 +1259,21 @@ def _draw_progress_panel() -> None:
         _draw_label_value("Step", f"{step_current}/{step_total} {step_title}{anchor_label}", ACCENT)
     else:
         _draw_label_value("Step", "not started", MUTED)
+    if _split_timer is not None:
+        fmt_clock = _fmt_clock or (lambda secs: f"{secs:.0f}s")
+        current_area = None
+        try:
+            current_area = _split_timer.current()
+        except Exception:
+            current_area = None
+        if current_area is not None:
+            _draw_label_value(
+                "Area", f"{current_area['label']}  {fmt_clock(current_area['elapsed'])}", GOOD
+            )
+        try:
+            _draw_label_value("Elapsed", fmt_clock(_split_timer.total()), ACCENT)
+        except Exception:
+            pass
 
 
 def _draw_runtime_controls() -> None:
@@ -1253,6 +1369,43 @@ def _draw_detail_row(label: str, value: str) -> None:
     PyImGui.text_wrapped(value or "-")
 
 
+def _draw_splits_panel() -> None:
+    """Per-area (dungeon level) split times for the active/last run."""
+    if _split_timer is None:
+        PyImGui.text_colored("Splits appear once a run starts (per dungeon level).", MUTED)
+        return
+    fmt_clock = _fmt_clock or (lambda secs: f"{secs:.0f}s")
+    try:
+        total = float(_split_timer.total())
+    except Exception:
+        total = 0.0
+    _draw_label_value("Total", fmt_clock(total), ACCENT)
+    PyImGui.spacing()
+    try:
+        rows = _split_timer.all_splits()
+    except Exception:
+        rows = []
+    if not rows:
+        PyImGui.text_colored("No area entered yet.", MUTED)
+        return
+    flags = PyImGui.TableFlags.SizingStretchProp | PyImGui.TableFlags.RowBg | PyImGui.TableFlags.BordersInnerV
+    if PyImGui.begin_table("##modular_tester_splits", 2, flags):
+        PyImGui.table_setup_column("Area", PyImGui.TableColumnFlags.WidthStretch)
+        PyImGui.table_setup_column("Time", PyImGui.TableColumnFlags.WidthFixed, 96.0)
+        for row in rows:
+            running = bool(row.get("running"))
+            PyImGui.table_next_row()
+            PyImGui.table_set_column_index(0)
+            prefix = "> " if running else "  "
+            PyImGui.text_colored(prefix + str(row.get("label") or "?"), GOOD if running else TEXT)
+            PyImGui.table_set_column_index(1)
+            duration = fmt_clock(float(row.get("duration") or 0.0))
+            PyImGui.text_colored(duration, WARN if running else MUTED)
+        PyImGui.end_table()
+    PyImGui.spacing()
+    PyImGui.text_colored("Cross-run: python -m ecto_bot.splits", MUTED)
+
+
 def _draw_right_panel() -> None:
     _draw_recipe_overview()
     _draw_runtime_controls()
@@ -1268,6 +1421,9 @@ def _draw_right_panel() -> None:
             PyImGui.end_tab_item()
         if PyImGui.begin_tab_item("Step Detail"):
             _draw_step_detail()
+            PyImGui.end_tab_item()
+        if PyImGui.begin_tab_item("Splits"):
+            _draw_splits_panel()
             PyImGui.end_tab_item()
         PyImGui.end_tab_bar()
 
@@ -1305,13 +1461,16 @@ def _main_impl() -> None:
         except Exception as exc:
             import traceback as _traceback
             _state_log_event("error", err=str(exc), err_type=type(exc).__name__, tb=_traceback.format_exc())
+            _splits_close("exception")
             _state_log_close("exception")
             _telemetry_close("exception")
             _state_log_prev_running = False
             raise
         _state_log_sample()
         _telemetry_sample()
+        _splits_sample()
     elif _state_log_prev_running:
+        _splits_close("finished")
         _state_log_close("finished")
         _telemetry_close("finished")
     _state_log_prev_running = running_now
