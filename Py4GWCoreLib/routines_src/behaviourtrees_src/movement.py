@@ -80,6 +80,34 @@ def _fail_log(source: str, message: str, message_type=Console.MessageType.Warnin
 
 DEFAULT_MOVE_TOLERANCE = 150.0
 
+# FIX 2: module-level re-path cap counter (survives blackboard clears caused by
+# RestartFromNamedPlannerStep).  Maps step_name -> (count, last_ms).  Entries
+# expire after 10 minutes of inactivity so the next lap/run isn't wrongly capped.
+# Keyed by the full planner step name (same string used in tier-3 recovery).
+_REPATH_COUNTS: dict[str, tuple[int, int]] = {}
+_REPATH_EXPIRY_MS: int = 600_000  # 10 minutes
+
+
+def _repath_count_get(step_name: str, now_ms: int) -> int:
+    """Return the current re-path count for *step_name*, expiring stale entries."""
+    entry = _REPATH_COUNTS.get(step_name)
+    if entry is None:
+        return 0
+    count, last_ms = entry
+    if now_ms - last_ms > _REPATH_EXPIRY_MS:
+        # Stale: treat as 0 and evict so the dict doesn't grow unboundedly.
+        del _REPATH_COUNTS[step_name]
+        return 0
+    return count
+
+
+def _repath_count_increment(step_name: str, now_ms: int) -> int:
+    """Increment and return the new re-path count for *step_name*."""
+    count = _repath_count_get(step_name, now_ms) + 1
+    _REPATH_COUNTS[step_name] = (count, now_ms)
+    return count
+
+
 class BTMovement:
     """
     Public BT helper group for movement-first composite routines.
@@ -121,6 +149,8 @@ class BTMovement:
         waypoint_index: int | None
         paused_since_ms: int | None
         paused_total_ms: int
+        retry_count: int
+        retry_waypoint: int | None
 
     class _MoveState(TypedDict):
         path_gen: Any | None
@@ -149,6 +179,8 @@ class BTMovement:
         strafe_started_ms: int | None
         strafe_duration_ms: int
         last_move_command_ms: int | None
+        nudge_until_ms: int | None
+        nudge_point: Point2D | None
         
     #region Move
     @staticmethod
@@ -203,6 +235,8 @@ class BTMovement:
             "strafe_started_ms": None,
             "strafe_duration_ms": 500,
             "last_move_command_ms": None,
+            "nudge_until_ms": None,
+            "nudge_point": None,
         }
 
         def _reset_runtime() -> None:
@@ -240,6 +274,8 @@ class BTMovement:
             state["strafe_started_ms"] = None
             state["strafe_duration_ms"] = 500
             state["last_move_command_ms"] = None
+            state["nudge_until_ms"] = None
+            state["nudge_point"] = None
 
         def _reset_result() -> None:
             """
@@ -631,6 +667,9 @@ class BTMovement:
                 state["stall_retry_count"] = 0
                 state["strafe_side"] = ""
                 state["strafe_phase"] = 0
+                # FIX 6a: cancel any active nudge so it never resumes after revive.
+                state["nudge_until_ms"] = None
+                state["nudge_point"] = None
                 _set_blackboard(node, "paused", "player_dead")
                 return BehaviorTree.NodeState.RUNNING
 
@@ -653,6 +692,11 @@ class BTMovement:
                 state["stall_retry_count"] = 0
                 state["strafe_side"] = ""
                 state["strafe_phase"] = 0
+                # FIX 6a: cancel any active nudge on pause so it never resumes
+                # after the pause lifts (stale nudge direction is meaningless
+                # post-combat since the player may have moved far during the fight).
+                state["nudge_until_ms"] = None
+                state["nudge_point"] = None
                 _set_blackboard(node, "paused", pause_reason)
                 return BehaviorTree.NodeState.RUNNING
             elif state["pause_logged"]:
@@ -669,6 +713,70 @@ class BTMovement:
                 state["last_distance"] = None
                 state["last_progress_ms"] = now
                 state["last_move_point"] = None
+
+            # GATED, default OFF: when the timeout watcher set a nudge point
+            # (retry_count==2 escalation), walk toward it until nudge_until_ms
+            # expires, then clear and resume normal waypoint pursuit.  The nudge
+            # is honored HERE — before normal waypoint tracking — so the executor
+            # doesn't stomp it by re-issuing toward the current waypoint.  When
+            # the nudge expires we set move_issued=False so the executor naturally
+            # re-issues toward the waypoint on the next frame (which re-seeds GW
+            # pathfinding from the nudged position).  With nudge_until_ms=None
+            # this entire block is skipped, leaving every existing Move caller
+            # byte-for-byte unchanged.  Fully guarded so a fault never breaks
+            # movement.
+            if state.get("nudge_until_ms") is not None:
+                try:
+                    # FIX 3: if the player has already reached the current waypoint
+                    # while nudging, cancel the nudge immediately and fall through to
+                    # normal waypoint logic (which will advance path_index).  Guards
+                    # against the nudge pulling the player back off an already-reached
+                    # waypoint.  Fully guarded: a missing path / bad index leaves
+                    # nudge_active=True, so we proceed to the deadline check below.
+                    nudge_active: bool = True
+                    try:
+                        pp_chk = state["path_points"]
+                        pi_chk: int = state["path_index"]
+                        if pp_chk is not None and 0 <= pi_chk < len(pp_chk):
+                            wp_x, wp_y = float(pp_chk[pi_chk][0]), float(pp_chk[pi_chk][1])
+                            cur_p: Point2D = Player.GetXY()
+                            if Utils.Distance(cur_p, (wp_x, wp_y)) <= effective_tolerance:
+                                state["nudge_until_ms"] = None
+                                state["nudge_point"] = None
+                                nudge_active = False
+                    except Exception:
+                        pass
+                    if nudge_active:
+                        nudge_deadline: int = int(state["nudge_until_ms"])
+                        if now < nudge_deadline:
+                            nudge_pt: Point2D | None = state.get("nudge_point")
+                            if nudge_pt is not None:
+                                nx, ny = float(nudge_pt[0]), float(nudge_pt[1])
+                                _issue_move(nx, ny)
+                                # FIX 4: clear target during nudge (mirrors the
+                                # clear_target block below that this branch bypasses).
+                                if clear_target:
+                                    try:
+                                        if not bool(node.blackboard.get("COMBAT_ACTIVE", False)):
+                                            Player.ChangeTarget(0)
+                                    except Exception:
+                                        pass
+                                _set_blackboard(node, "running", "nudge_recovery")
+                                return BehaviorTree.NodeState.RUNNING
+                        # Nudge window expired: clear it and fall through to normal
+                        # waypoint pursuit so the executor issues a fresh Player.Move
+                        # toward the current waypoint from the new position.
+                        state["nudge_until_ms"] = None
+                        state["nudge_point"] = None
+                        state["move_issued"] = False
+                        state["last_distance"] = None
+                        state["last_progress_ms"] = now
+                        # FIX 6b: clear last_move_point on expiry so the next waypoint
+                        # command is not jitter-suppressed by the recovery nudge point.
+                        state["last_move_point"] = None
+                except Exception:
+                    state["nudge_until_ms"] = None
+                    state["nudge_point"] = None
 
             # GATED, default OFF: when clear_target is set (MoveAndExitMap opts in
             # so the bot reaches a map portal with NO target), keep the player's
@@ -811,6 +919,8 @@ class BTMovement:
             "waypoint_index": None,
             "paused_since_ms": None,
             "paused_total_ms": 0,
+            "retry_count": 0,
+            "retry_waypoint": None,
         }
 
         def _reset_timeout() -> None:
@@ -824,11 +934,35 @@ class BTMovement:
                 Purpose: Clear timeout-tracking timestamps and waypoint bookkeeping for the movement timeout watcher.
                 UserDescription: Internal support routine.
                 Notes: Called when movement pauses, finishes, fails, or restarts from a new waypoint.
+                  Does NOT touch retry_count / retry_waypoint — those survive pause frames
+                  intentionally (see _reset_retry_budget for the fresh-execution reset).
             """
             timeout_state["started_ms"] = None
             timeout_state["waypoint_index"] = None
             timeout_state["paused_since_ms"] = None
             timeout_state["paused_total_ms"] = 0
+
+        def _reset_retry_budget() -> None:
+            """
+            Reset the per-node retry budget for a fresh execution of the Move node.
+
+            Meta:
+                Expose: false
+                Audience: advanced
+                Display: Internal Reset Retry Budget Helper
+                Purpose: Clear retry_count and retry_waypoint so a re-run of the same Move
+                  node (e.g. after loop_to_step restarts the recipe) starts with a full
+                  retry budget rather than the exhausted one from the previous lap.
+                UserDescription: Internal support routine.
+                Notes: Called ONLY from _MoveParallelNode.reset() — the node-level reset
+                  triggered when the BT infrastructure resets the node for a new execution.
+                  It is NOT called from _reset_timeout(), which fires every pause frame
+                  (intentional — the budget must survive pause/resume within a single
+                  waypoint attempt). A mid-stall retry returns RUNNING, which does not
+                  trigger node.reset(), so this function is never called during a retry.
+            """
+            timeout_state["retry_count"] = 0
+            timeout_state["retry_waypoint"] = None
 
         def _timeout(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
             """
@@ -918,6 +1052,204 @@ class BTMovement:
             elapsed_ms: int = now - cast(int, timeout_state["started_ms"]) - timeout_state["paused_total_ms"]
             effective_timeout_ms: int = timeout_ms * RECOVERY_FACTOR if state["resume_recovery_active"] else timeout_ms
             if effective_timeout_ms > 0 and elapsed_ms >= effective_timeout_ms:
+                # GATED, default OFF: when the recipe sets options.move_timeout_retries > 0
+                # (mirrored onto the shared blackboard by the runner), grant a bounded
+                # number of fresh timeout budgets per waypoint before falling through to
+                # the hard-fail path below. With the key absent/0, this entire block is
+                # skipped and behavior is BYTE-FOR-BYTE the existing hard-fail.
+                # retry_count / retry_waypoint live in timeout_state but are NOT touched by
+                # _reset_timeout() (which only writes started_ms / waypoint_index /
+                # paused_since_ms / paused_total_ms), so the per-waypoint budget survives
+                # the pause calls that fire every frame while is_paused is True.
+                try:
+                    max_retries: int = 0
+                    try:
+                        max_retries = int(node.blackboard.get("move_timeout_retries", 0) or 0)
+                    except Exception:
+                        max_retries = 0
+                    if max_retries > 0:
+                        # Per-waypoint budget keyed on path_index; resets only on genuine
+                        # forward progress (path_index advancing), not on pause/resume.
+                        if timeout_state.get("retry_waypoint") != state["path_index"]:
+                            timeout_state["retry_count"] = 0
+                            timeout_state["retry_waypoint"] = state["path_index"]
+                        if timeout_state["retry_count"] < max_retries:
+                            timeout_state["retry_count"] += 1
+                            rc: int = timeout_state["retry_count"]
+                            # --- Tier 1: passive clear (original behavior) ---------
+                            # Clear a possible HeroAI corpse/stale-target lock.
+                            # ChangeTarget(0) is assertion-safe per GW AvSelect notes.
+                            try:
+                                Player.ChangeTarget(0)
+                            except Exception:
+                                pass
+
+                            # --- Tier 2: active nudge back along the path ----------
+                            # GATED: only when rc == 2 AND max_retries >= 2.
+                            # Computes a nudge point ~200 units BACK along the path
+                            # (toward the previous waypoint, or away from the current
+                            # waypoint if there is none) and arms the executor-honored
+                            # nudge mechanism for up to 2 500 ms so the player actually
+                            # walks there before resuming the waypoint.  The nudge point
+                            # is stored in state so _move handles it directly; fire-and-
+                            # forget Player.Move alone would be stomped by the next
+                            # executor frame.  With rc != 2 or max_retries < 2 the
+                            # entire nudge block is a no-op, leaving tier-1 behaviour
+                            # unchanged.  Fully guarded so a fault can never break
+                            # movement.
+                            if rc == 2 and max_retries >= 2:
+                                try:
+                                    NUDGE_DIST: float = 200.0
+                                    NUDGE_MS: int = 2500
+                                    cur_pos: Point2D = Player.GetXY()
+                                    cur_x, cur_y = float(cur_pos[0]), float(cur_pos[1])
+                                    nudge_x: float = cur_x
+                                    nudge_y: float = cur_y
+                                    pi: int = state["path_index"]
+                                    pp = state["path_points"]
+                                    # FIX 5: only nudge when there IS a previous waypoint
+                                    # (pi > 0).  With pi == 0 there is no meaningful
+                                    # "back along the path" direction, so a blind
+                                    # away-from-target nudge could walk the player further
+                                    # from the goal.  Fall back to tier-1 (passive retry)
+                                    # instead.
+                                    if pp is not None and pi > 0 and pi - 1 < len(pp):
+                                        # Walk back toward previous waypoint.
+                                        prev_x, prev_y = float(pp[pi - 1][0]), float(pp[pi - 1][1])
+                                        dx, dy = prev_x - cur_x, prev_y - cur_y
+                                        dist = (dx * dx + dy * dy) ** 0.5
+                                        if dist > 1.0:
+                                            scale = NUDGE_DIST / dist
+                                            nudge_x = cur_x + dx * scale
+                                            nudge_y = cur_y + dy * scale
+                                        else:
+                                            nudge_x, nudge_y = prev_x, prev_y
+                                        state["nudge_until_ms"] = now + NUDGE_MS
+                                        state["nudge_point"] = (nudge_x, nudge_y)
+                                        try:
+                                            _fail_log(
+                                                "Move",
+                                                f"Movement timeout recovery {rc}/{max_retries} on "
+                                                f"path_index={state['path_index']} "
+                                                f"(nudge to ({nudge_x:.0f}, {nudge_y:.0f}) "
+                                                f"for {NUDGE_MS}ms, then resuming waypoint).",
+                                            )
+                                        except Exception:
+                                            pass
+                                    else:
+                                        # pi == 0 or no path: no previous waypoint;
+                                        # treat as tier-1 (passive retry only).
+                                        try:
+                                            _fail_log(
+                                                "Move",
+                                                f"Movement timeout recovery {rc}/{max_retries} on "
+                                                f"path_index={state['path_index']} "
+                                                f"(recovery 2/{max_retries}: no previous waypoint; passive retry).",
+                                            )
+                                        except Exception:
+                                            pass
+                                except Exception:
+                                    # Nudge computation failed: fall back to tier-1 log.
+                                    try:
+                                        _fail_log(
+                                            "Move",
+                                            f"Movement timeout recovery {rc}/{max_retries} on "
+                                            f"path_index={state['path_index']} "
+                                            f"(nudge compute failed, cleared target, extending budget {timeout_ms}ms).",
+                                        )
+                                    except Exception:
+                                        pass
+
+                            # --- Tier 3: full re-path (restart the same recipe step) -
+                            # GATED: only when rc >= 3 AND rc == max_retries (last
+                            # chance before the budget is exhausted).  Writing
+                            # restart_step_name_request causes the planner to re-enter
+                            # the SAME step from scratch via AutoPathing from the
+                            # current position — effectively a fresh path solve.
+                            #
+                            # Infinite-loop guard: the planner restart calls
+                            # _MoveParallelNode.reset() which calls _reset_retry_budget(),
+                            # so retry_count resets to 0 and the step WOULD re-escalate
+                            # again on the next wedge.  We cap this with a blackboard
+                            # counter keyed by step name: "move_repath_count_<step>"
+                            # (survives the node reset because it lives on the shared
+                            # blackboard, not in timeout_state).  Cap = 2 re-paths per
+                            # step per run. A re-pathed step that wedges again on retry
+                            # 3 finds the cap hit and falls through to hard-fail instead
+                            # of looping forever.  The counter is never cleared within
+                            # a run; it only resets when the recipe restarts via
+                            # loop_to_step (which rebuilds the runner and resets the
+                            # blackboard) or on a new run.
+                            _tier3_hard_fail: bool = False
+                            if rc >= 3 and max_retries >= 3 and rc == max_retries:
+                                try:
+                                    step_name: str = str(node.blackboard.get("current_step_name", "") or "")
+                                    # FIX 2: use module-level dict instead of blackboard so
+                                    # the cap survives RestartFromNamedPlannerStep clears.
+                                    REPATH_CAP: int = 2
+                                    repath_count: int = _repath_count_get(step_name, now) if step_name else REPATH_CAP
+                                    if step_name and repath_count < REPATH_CAP:
+                                        new_count = _repath_count_increment(step_name, now)
+                                        node.blackboard["restart_step_name_request"] = step_name
+                                        try:
+                                            _fail_log(
+                                                "Move",
+                                                f"Movement timeout recovery {rc}/{max_retries} on "
+                                                f"path_index={state['path_index']} "
+                                                f"(re-pathing step '{step_name}', "
+                                                f"repath attempt {new_count}/{REPATH_CAP}).",
+                                            )
+                                        except Exception:
+                                            pass
+                                        # Grant a fresh budget; the node reset from the
+                                        # planner restart will also call _reset_retry_budget.
+                                        timeout_state["started_ms"] = now
+                                        timeout_state["paused_total_ms"] = 0
+                                        timeout_state["paused_since_ms"] = None
+                                        return BehaviorTree.NodeState.RUNNING
+                                    # Cap hit or no step name: mark for hard-fail below.
+                                    try:
+                                        _fail_log(
+                                            "Move",
+                                            f"Movement timeout recovery {rc}/{max_retries} on "
+                                            f"path_index={state['path_index']} "
+                                            f"(re-path cap reached ({repath_count}/{REPATH_CAP}) or "
+                                            f"no step name; hard-failing).",
+                                        )
+                                    except Exception:
+                                        pass
+                                    _tier3_hard_fail = True
+                                except Exception:
+                                    _tier3_hard_fail = True
+
+                            # Tiers 1 and 2 always get a fresh budget and return RUNNING.
+                            # Tier-3 that successfully re-pathed already returned above.
+                            # Only reach here for rc<3 (tiers 1/2) or rc>=3 but rc<
+                            # max_retries (intermediate beyond-3 retries that act like
+                            # tier-1) — all get a fresh budget unless tier-3 hit its cap.
+                            if not _tier3_hard_fail:
+                                # Emit tier-1 log only when no tier-2 nudge was already
+                                # logged above (tier-2 logs inside its own block).
+                                if not (rc == 2 and max_retries >= 2):
+                                    try:
+                                        _fail_log(
+                                            "Move",
+                                            f"Movement timeout recovery {rc}/{max_retries} on "
+                                            f"path_index={state['path_index']} "
+                                            f"(cleared target, extending budget {timeout_ms}ms).",
+                                        )
+                                    except Exception:
+                                        pass
+                                # Grant a fresh budget for this waypoint and keep going.
+                                timeout_state["started_ms"] = now
+                                timeout_state["paused_total_ms"] = 0
+                                timeout_state["paused_since_ms"] = None
+                                return BehaviorTree.NodeState.RUNNING
+                            # _tier3_hard_fail=True: budget exhausted — fall through.
+                    # max_retries == 0 or budget exhausted — fall through to hard-fail below.
+                except Exception:
+                    pass
+                # (hard-fail path — unchanged when disabled or budget exhausted)
                 current_pos: Point2D = Player.GetXY()
                 waypoint: Point2D | None = None
                 distance_to_waypoint: float | None = None
@@ -1025,6 +1357,7 @@ class BTMovement:
                 _reset_runtime()
                 _reset_result()
                 _reset_timeout()
+                _reset_retry_budget()
 
         tree: _MoveParallelNode = _MoveParallelNode(
             name="Move",
@@ -1084,13 +1417,16 @@ class BTMovement:
         clear_area_radius: float = Range.Spirit.value,
         pause_on_combat: bool = True,
         flag_heroes_to_waypoint: bool = False,
+        timeout_ms: int = 0,
     ) -> BehaviorTree:
         from .agents import BTAgents
 
+        effective_timeout: int = int(timeout_ms) if timeout_ms and timeout_ms > 0 else 15000
         return BTComposite.Sequence(
             BTMovement.Move(
                 x=coords.x,
                 y=coords.y,
+                timeout_ms=effective_timeout,
                 pause_on_combat=pause_on_combat,
                 flag_heroes_to_waypoint=flag_heroes_to_waypoint,
             ),
@@ -1206,6 +1542,7 @@ class BTMovement:
         tolerance: float = DEFAULT_MOVE_TOLERANCE,
         flag_heroes_to_waypoint: bool = False,
         log: bool = False,
+        timeout_ms: int = 0,
     ) -> BehaviorTree:
         """
         Build a tree that walks a path of one or more points.
@@ -1217,9 +1554,11 @@ class BTMovement:
           Purpose: Move through a path of world coordinates in order.
           UserDescription: Use this when you want to walk through multiple points instead of a single destination.
           Notes: A single point collapses to one move step; an empty path succeeds immediately.
+            When timeout_ms > 0 it overrides the default 15 000 ms per-waypoint budget.
         """
         from .player import BTPlayer
 
+        effective_timeout: int = int(timeout_ms) if timeout_ms and timeout_ms > 0 else 15000
         return BTMovement._build_path_tree(
             "MovePath",
             pos,
@@ -1227,6 +1566,7 @@ class BTMovement:
                 x=point.x,
                 y=point.y,
                 tolerance=tolerance,
+                timeout_ms=effective_timeout,
                 pause_on_combat=pause_on_combat,
                 flag_heroes_to_waypoint=flag_heroes_to_waypoint,
                 log=log,
@@ -1277,6 +1617,7 @@ class BTMovement:
         until_clear: bool = False,
         until_clear_range: float = 1200.0,
         until_clear_settle_ms: int = 2000,
+        timeout_ms: int = 0,
     ) -> BehaviorTree:
         """
         Build a tree that walks a path and clears enemies around each point.
@@ -1288,9 +1629,11 @@ class BTMovement:
           Purpose: Walk through path points and clear enemies around each point.
           UserDescription: Use this when a route should advance point by point while clearing nearby enemies.
           Notes: A single point collapses to the existing move-and-kill routine. When until_clear is set the whole path short-circuits to SUCCESS once combat has been engaged and no live enemies remain within range for a settle window.
+            When timeout_ms > 0 it overrides the default 15 000 ms per-waypoint budget.
         """
         from .player import BTPlayer
 
+        effective_timeout: int = int(timeout_ms) if timeout_ms and timeout_ms > 0 else 0
         kill_path = BTMovement._build_path_tree(
             "MoveAndKillPath",
             pos,
@@ -1299,6 +1642,7 @@ class BTMovement:
                 clear_area_radius=clear_area_radius,
                 pause_on_combat=pause_on_combat,
                 flag_heroes_to_waypoint=flag_heroes_to_waypoint,
+                timeout_ms=effective_timeout,
             ),
         )
 
@@ -1785,16 +2129,41 @@ class BTMovement:
         from .player import BTPlayer
 
         resolved_map_id = BTMap._resolve_map_id(target_map_id, target_map_name)
+        # GUARD (fork edit): if the party is ALREADY on the target map when this
+        # exit step begins, skip the Move entirely. This happens when HeroAI or
+        # combat drags the player through the portal during the preceding
+        # kill-path / wait, so the exit step starts in the destination instance.
+        # The Move would then chase a source-map coordinate that doesn't exist
+        # here and wedge forever: exit routes run with pause_on_combat=False,
+        # which DISABLES the move timeout (Move._timeout short-circuits), so the
+        # step can never self-recover. WaitforMapLoad already returns SUCCESS
+        # immediately when on the target map, so jumping straight to it is the
+        # correct outcome ("exit to map X while already on X" == done).
+        move_or_already_arrived = BehaviorTree.SelectorNode(
+            name="MoveToExitOrAlreadyArrived",
+            children=[
+                BehaviorTree.ConditionNode(
+                    name="AlreadyOnTargetMap",
+                    condition_fn=lambda node, mid=resolved_map_id: bool(
+                        mid != 0 and Map.IsMapIDMatch(Map.GetMapID(), mid)
+                    ),
+                ),
+                BehaviorTree.SubtreeNode(
+                    name="MoveToExitPoint",
+                    subtree_fn=lambda node: BTMovement.Move(
+                        x=x,
+                        y=y,
+                        tolerance=move_tolerance,
+                        pause_on_combat=pause_on_combat,
+                        flag_heroes_to_waypoint=flag_heroes_to_waypoint,
+                        log=log,
+                        clear_target=True,
+                    ),
+                ),
+            ],
+        )
         return BTComposite.Sequence(
-            BTMovement.Move(
-                x=x,
-                y=y,
-                tolerance=move_tolerance,
-                pause_on_combat=pause_on_combat,
-                flag_heroes_to_waypoint=flag_heroes_to_waypoint,
-                log=log,
-                clear_target=True,
-            ),
+            move_or_already_arrived,
             BTMap.WaitforMapLoad(
                 map_id=resolved_map_id,
             ),

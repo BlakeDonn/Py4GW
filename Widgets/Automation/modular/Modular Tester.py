@@ -11,6 +11,7 @@ from typing import Any
 
 import PyImGui
 
+from Py4GWCoreLib import ActionQueueManager
 from Py4GWCoreLib import Agent
 from Py4GWCoreLib import Console
 from Py4GWCoreLib import ConsoleLog
@@ -129,6 +130,29 @@ except Exception:
     _fmt_clock = None
     _fmt_dur_ms = None
 
+# --- run timestamp (shared between telemetry, state log, and poststop) --------
+_run_ts: str = ""   # set in _start_recipe; used for matching filenames
+
+# --- watchdog resume hook (companion to scripts/frostmaw_watchdog) ------------
+# Must match frostmaw_watchdog.config.WATCHDOG_DIR (umbrella repo, gitignored).
+WATCHDOG_DIR = r"C:\Users\17274\code\py4gw\notes\ecto-bot\watchdog"
+RESUME_PATH = os.path.join(WATCHDOG_DIR, "resume.json")
+STARTED_PATH = os.path.join(WATCHDOG_DIR, "started.json")
+
+_resume_last_run_id: str = ""  # idempotence: a given run_id starts exactly once
+
+# --- post-stop trace (ADDITIVE; ~15s observation window after bot stops) -------
+# Pure recorder lives in scripts/ecto_bot/poststop.py; this is the thin adapter.
+# Mirrors the telemetry block above. A missing package or any fault is a no-op.
+_poststop = None         # PostStopTrace instance while the window is open
+_poststop_fh = None      # the <ts>_poststop.jsonl file handle
+_poststop_active = False # True while the 15s window is open
+_PostStopTrace = None
+try:
+    from ecto_bot.poststop import PostStopTrace as _PostStopTrace
+except Exception:
+    _PostStopTrace = None
+
 
 def _telemetry_open(recipe: str) -> None:
     """Open the telemetry JSONL and construct the pure recorder. Never raises."""
@@ -140,7 +164,8 @@ def _telemetry_open(recipe: str) -> None:
     try:
         root = modular_logs_root()
         os.makedirs(root, exist_ok=True)
-        path = os.path.join(root, time.strftime("%Y%m%d_%H%M%S") + "_telemetry.jsonl")
+        ts = _run_ts if _run_ts else time.strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(root, ts + "_telemetry.jsonl")
         _telemetry_fh = open(path, "a", encoding="utf-8")
 
         def _write_line(line: str) -> None:
@@ -178,12 +203,12 @@ def _telemetry_sample() -> None:
         pass
 
 
-def _telemetry_close(reason: str = "") -> None:
+def _telemetry_close(reason: str = "", fail_step=None) -> None:
     """Emit the closing summary + close the file. Never raises."""
     global _telemetry, _telemetry_fh
     if _telemetry is not None:
         try:
-            _telemetry.close(reason or "closed")
+            _telemetry.close(reason or "closed", fail_step=fail_step)
         except Exception:
             pass
     _telemetry = None
@@ -226,7 +251,7 @@ def _splits_sample() -> None:
         pass
 
 
-def _splits_close(reason: str = "") -> None:
+def _splits_close(reason: str = "", fail_step=None) -> None:
     """Finalize the running split and dump the final splits to the state log.
 
     Must be called BEFORE _state_log_close so the 'splits' event lands in the
@@ -245,9 +270,185 @@ def _splits_close(reason: str = "") -> None:
             for s in _split_timer.completed()
         ]
         total_ms = int(round(float(_split_timer.total()) * 1000.0))
-        _state_log_event("splits", reason=reason or "closed", total_ms=total_ms, splits=rows)
+        extra: dict = {}
+        if fail_step is not None:
+            extra["fail_step"] = str(fail_step)
+        _state_log_event("splits", reason=reason or "closed", total_ms=total_ms, splits=rows, **extra)
     except Exception:
         pass
+
+
+# --- post-stop trace functions (thin adapter; all logic in poststop.py) -------
+
+def _poststop_snap() -> dict:
+    """Build a snap dict for PostStopTrace. All sub-gathers are guarded. Never raises."""
+    snap: dict = {}
+    try:
+        if _collect_snapshot is not None:
+            raw = _collect_snapshot(_runner, 0)
+            # map / step / player / enemies from the shared collector
+            snap["map"]       = raw.get("map", 0)
+            snap["step"]      = raw.get("step", "")
+            snap["player"]    = raw.get("player", {})
+            snap["enemies_n"] = int((raw.get("enemies") or {}).get("n", 0))
+            flags             = raw.get("flags") or {}
+            snap["combat"]    = bool(flags.get("combat", False))
+            snap["pause_move"]= bool(flags.get("pause_move", False))
+        else:
+            snap.setdefault("map", 0)
+            snap.setdefault("step", "")
+            snap.setdefault("player", {})
+            snap.setdefault("enemies_n", 0)
+            snap.setdefault("combat", False)
+            snap.setdefault("pause_move", False)
+    except Exception:
+        snap.setdefault("map", 0)
+        snap.setdefault("step", "")
+        snap.setdefault("player", {})
+        snap.setdefault("enemies_n", 0)
+        snap.setdefault("combat", False)
+        snap.setdefault("pause_move", False)
+
+    # moving — Agent.IsMoving(player_agent_id), guard
+    try:
+        aid = int(Player.GetAgentID() or 0)
+        snap["moving"] = bool(Agent.IsMoving(aid)) if aid > 0 else False
+    except Exception:
+        snap["moving"] = False
+
+    # target — Player.GetTargetID(); 0/None means no target
+    try:
+        tid = int(Player.GetTargetID() or 0)
+        snap["target"] = tid if tid > 0 else None
+    except Exception:
+        snap["target"] = None
+
+    # target_name — resolve target id to a human-readable name
+    try:
+        tid = snap.get("target")
+        if tid and tid > 0:
+            snap["target_name"] = Agent.GetNameByID(int(tid)) or None
+        else:
+            snap["target_name"] = None
+    except Exception:
+        snap["target_name"] = None
+
+    # FIX 1a: action_queue_depth — total pending actions across all ActionQueueManager queues
+    try:
+        snap["action_queue_depth"] = sum(
+            len(q.GetAllActionNames()) for q in ActionQueueManager().queues.values()
+        )
+    except Exception:
+        snap["action_queue_depth"] = 0
+
+    # heroai_widget_enabled — query the BottingTree mixin on the runner's tree
+    try:
+        tree = getattr(_runner, "_botting_tree", None) if _runner is not None else None
+        if tree is not None and hasattr(tree, "_is_heroai_widget_enabled"):
+            snap["heroai_widget_enabled"] = bool(tree._is_heroai_widget_enabled())
+        else:
+            snap["heroai_widget_enabled"] = False
+    except Exception:
+        snap["heroai_widget_enabled"] = False
+
+    # services_ticking — True if any BT *recovery-service* log was written in the
+    # last 2s (proxy for "a service is still acting after Stop"). Only the named
+    # service logs count — NOT console_log/position_dump/_poststop, which are
+    # always-on every frame and would make this trivially True.
+    try:
+        root = modular_logs_root()
+        now = time.time()
+        ticking = False
+        for fname in ("death_resync.jsonl", "stuck_retreat.jsonl",
+                      "res_wait.jsonl", "dead_target_clear.jsonl",
+                      "chest_service.jsonl"):
+            try:
+                mtime = os.path.getmtime(os.path.join(root, fname))
+                if now - mtime < 2.0:
+                    ticking = True
+                    break
+            except Exception:
+                pass
+        snap["services_ticking"] = ticking
+    except Exception:
+        snap["services_ticking"] = False
+
+    return snap
+
+
+def _poststop_open(reason: str) -> None:
+    """Open <ts>_poststop.jsonl and start the PostStopTrace window. Never raises."""
+    global _poststop, _poststop_fh, _poststop_active
+    _poststop_close("reopen")
+    if _PostStopTrace is None:
+        return
+    try:
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        ts = _run_ts if _run_ts else time.strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(root, ts + "_poststop.jsonl")
+        _poststop_fh = open(path, "a", encoding="utf-8")
+
+        def _write_line(line: str) -> None:
+            fh = _poststop_fh
+            if fh is None:
+                return
+            try:
+                fh.write(line + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+            except Exception:
+                pass
+
+        _poststop = _PostStopTrace(write_line=_write_line, clock=time.time)
+        _poststop.start(reason, _poststop_snap())
+        _poststop_active = True
+    except Exception:
+        _poststop = None
+        _poststop_active = False
+        try:
+            if _poststop_fh is not None:
+                _poststop_fh.close()
+        except Exception:
+            pass
+        _poststop_fh = None
+
+
+def _poststop_sample() -> None:
+    """Feed one frame to the post-stop trace; self-terminates when the window closes. Never raises."""
+    global _poststop_active, _poststop, _poststop_fh
+    if _poststop is None or not _poststop_active:
+        return
+    try:
+        still_open = _poststop.sample(_poststop_snap())
+        if not still_open:
+            _poststop_active = False
+            try:
+                if _poststop_fh is not None:
+                    _poststop_fh.close()
+            except Exception:
+                pass
+            _poststop_fh = None
+    except Exception:
+        _poststop_active = False
+
+
+def _poststop_close(reason: str = "") -> None:
+    """Finalize and close the post-stop trace file. Idempotent. Never raises."""
+    global _poststop, _poststop_fh, _poststop_active
+    if _poststop is not None:
+        try:
+            _poststop.close(reason or "closed")
+        except Exception:
+            pass
+    _poststop = None
+    _poststop_active = False
+    if _poststop_fh is not None:
+        try:
+            _poststop_fh.close()
+        except Exception:
+            pass
+    _poststop_fh = None
 
 
 # --- in-game Console mirror (tee every Console.Log to a JSONL file) -----------
@@ -381,6 +582,10 @@ def _state_log_event(ev: str, **extra) -> None:
         except Exception:
             pass
         try:
+            obj["step_idx"] = int(_runner.get_step_progress()[0])
+        except Exception:
+            pass
+        try:
             obj["paused"] = bool(_runner.is_paused())
         except Exception:
             pass
@@ -415,7 +620,8 @@ def _state_log_open(recipe: str) -> None:
         root = modular_logs_root()
         os.makedirs(root, exist_ok=True)
         safe = "".join(c if c.isalnum() else "_" for c in (recipe or "recipe"))[:60]
-        path = os.path.join(root, time.strftime("%Y%m%d_%H%M%S") + "_ModularTester_" + safe + ".jsonl")
+        ts = _run_ts if _run_ts else time.strftime("%Y%m%d_%H%M%S")
+        path = os.path.join(root, ts + "_ModularTester_" + safe + ".jsonl")
         _state_log_fh = open(path, "a", encoding="utf-8")
     except Exception:
         _state_log_fh = None
@@ -540,13 +746,16 @@ def _state_log_sample() -> None:
     _state_log_party()
 
 
-def _state_log_close(reason: str = "") -> None:
+def _state_log_close(reason: str = "", fail_step=None) -> None:
     global _state_log_fh
     if _state_log_fh is None:
         return
     if reason:
         try:
-            _state_log_event("stop", reason=reason)
+            extra = {}
+            if fail_step is not None:
+                extra["fail_step"] = str(fail_step)
+            _state_log_event("stop", reason=reason, **extra)
         except Exception:
             pass
     try:
@@ -554,6 +763,36 @@ def _state_log_close(reason: str = "") -> None:
     except Exception:
         pass
     _state_log_fh = None
+
+
+def _planner_outcome():
+    """Return (reason, fail_step) based on the runner's planner status.
+
+    Reads the runtime blackboard and step progress from _runner (guarded; _runner
+    may be None or the calls may fail). Returns a tuple of:
+      - reason: str  ("completed" | "planner_failed" | "finished")
+      - fail_step: str | None
+
+    Never raises.
+    """
+    try:
+        if _runner is None:
+            return ("finished", None)
+        bb = _runner.get_runtime_blackboard()
+        status = str(bb.get("PLANNER_STATUS", "") or "")
+        if "Completed" in status:
+            return ("completed", None)
+        if "Failed" in status:
+            fail_step = None
+            try:
+                idx, total, _recipe_title, step_title = _runner.get_step_progress()
+                fail_step = f"{idx}/{total} {step_title}"
+            except Exception:
+                pass
+            return ("planner_failed", fail_step)
+        return ("finished", None)
+    except Exception:
+        return ("finished", None)
 
 
 class _TesterMovePathDrawer(BottingTreeUIMovePathMixin):
@@ -807,30 +1046,169 @@ def _spec_from_relative_path(relative_path: str) -> RecipeSpec:
     return RecipeSpec(kind=kind, key=key, title=title)
 
 
-def _start_selected_recipe() -> None:
-    global _runner, _status, _last_recipe
-    relative_path = _selected_recipe_path()
+def _start_recipe(relative_path: str, start_step_index: int, loop: bool) -> None:
+    """Core start path used by both the UI button and the watchdog resume hook.
+
+    Constructs the runner, stamps _run_ts, and opens the full logger set
+    (state log, telemetry, splits). Any existing run should be stopped before
+    calling this. Never raises — errors are captured into _status.
+    """
+    global _runner, _status, _last_recipe, _run_ts
+    # Flush any leftover queued Move/Interact actions from the previous run so
+    # they cannot bleed into this one (leftover-queue stutter fix; mirrors
+    # DervCOFFarm.py:160 ResetAllQueues-on-start). Guarded: never raises.
+    try:
+        ActionQueueManager().ResetNonTransitionQueues()
+    except Exception:
+        pass
     if not relative_path:
-        _status = "No recipe selected."
+        _status = "No recipe path provided."
+        return
+    try:
+        spec = _spec_from_relative_path(relative_path)
+    except Exception as exc:
+        _status = f"Bad recipe path: {exc}"
         return
     try:
         runner = BTRecipeRunner(
             name=f"Modular Tester: {relative_path}",
-            specs=[_spec_from_relative_path(relative_path)],
-            start_step_index=_start_step_index,
-            loop=bool(_loop),
+            specs=[spec],
+            start_step_index=start_step_index,
+            loop=bool(loop),
             debug_hook=_debug,
         )
         runner.start()
         _runner = runner
-        _state_log_open(relative_path)
-        _telemetry_open(relative_path)
+        _run_ts = time.strftime("%Y%m%d_%H%M%S")
+        _state_log_open(relative_path)   # uses _run_ts
+        _telemetry_open(relative_path)   # uses _run_ts
         _splits_open()
         _last_recipe = relative_path
-        _status = f"Started {relative_path}."
+        _status = f"Started {relative_path} @ step {start_step_index + 1}."
     except Exception as exc:
         _runner = None
         _status = f"Start failed: {exc}"
+
+
+def _start_selected_recipe() -> None:
+    """UI button path: start the selected recipe from the chosen start step."""
+    global _status
+    relative_path = _selected_recipe_path()
+    if not relative_path:
+        _status = "No recipe selected."
+        return
+    _start_recipe(relative_path, _start_step_index, bool(_loop))
+
+
+def _maybe_resume_from_watchdog() -> None:
+    """Check resume.json and, on a new run_id, start the recipe at the resolved step.
+
+    Three-tier step resolution (mirrors Frostmaw Autostart logic):
+      1. adaptive + same map as crash + crash_step in [1, num_steps]
+         -> resume at the exact crashed step (in-place continue)
+      2. adaptive + live map is a known dungeon level in dungeon_steps
+         -> resume at that level's entry step (fallback when tier 1 doesn't apply)
+      3. else -> nominal start_step from the payload
+
+    Fully guarded — a fault in this function must never break the widget.
+    Only fires when no run is active (idempotent: a run_id starts exactly once).
+    """
+    global _resume_last_run_id, _status
+    try:
+        # Read resume.json; bail quickly when absent / malformed.
+        try:
+            with open(RESUME_PATH, encoding="utf-8-sig") as _f:
+                _req = json.load(_f)
+            if not isinstance(_req, dict):
+                return
+        except (OSError, ValueError):
+            return
+
+        run_id = str(_req.get("run_id", ""))
+        if not run_id or run_id == _resume_last_run_id:
+            return  # no request, or already handled this run_id
+
+        # A run is already active — don't interrupt it.
+        if _runner_is_running() or _runner_is_paused():
+            return
+
+        # Wait until we're in-game — map loads asynchronously after a relaunch.
+        try:
+            cur_map = int(Map.GetMapID() or 0)
+            in_game = cur_map > 0 and int(Player.GetAgentID() or 0) > 0
+        except Exception:
+            cur_map, in_game = 0, False
+        if not in_game:
+            return  # not loaded yet; retry next frame, leave resume.json in place
+
+        recipe = str(_req.get("recipe", ""))
+        nominal_step = int(_req.get("start_step", 1))
+        loop = bool(_req.get("loop", True))
+
+        # Three-tier step resolution.
+        adaptive = bool(_req.get("adaptive", False))
+        crash_step = _req.get("crash_step")
+        crash_map = _req.get("crash_map")
+        num_steps = _req.get("num_steps")
+        dungeon_steps = _req.get("dungeon_steps")
+        start_step = nominal_step
+        if adaptive:
+            # Tier 1: exact in-place resume when char is back in the crashed map.
+            same_map = (crash_step is not None and crash_map is not None
+                        and cur_map == int(crash_map))
+            if same_map:
+                cs = int(crash_step)
+                in_range = (not num_steps) or (1 <= cs <= int(num_steps))
+                if in_range:
+                    start_step = cs
+            if start_step == nominal_step and dungeon_steps:
+                # Tier 2: entry-step fallback for the current dungeon level.
+                entry = dungeon_steps.get(str(cur_map))
+                if entry is not None:
+                    try:
+                        start_step = int(entry)
+                    except (TypeError, ValueError):
+                        pass
+
+        # Mark as handled BEFORE starting so a start failure doesn't hot-loop.
+        _resume_last_run_id = run_id
+
+        # If a stopped/finished runner still exists, stop it cleanly first.
+        if _runner is not None:
+            try:
+                _runner.stop()
+            except Exception:
+                pass
+
+        # Start the recipe via the shared full-instrumentation path.
+        _start_recipe(recipe, max(0, start_step - 1), loop)  # payload is 1-based
+
+        # Note whether this was an adaptive resume for the status line.
+        if adaptive and start_step != nominal_step:
+            _status = _status + " [adaptive: in-dungeon continue]"
+
+        # Write started.json ack.
+        try:
+            os.makedirs(WATCHDOG_DIR, exist_ok=True)
+            _tmp = STARTED_PATH + ".tmp"
+            with open(_tmp, "w", encoding="utf-8") as _sf:
+                json.dump({"run_id": run_id, "start_step": start_step,
+                           "ts": time.time()}, _sf)
+                _sf.flush()
+                os.fsync(_sf.fileno())
+            os.replace(_tmp, STARTED_PATH)
+        except OSError:
+            pass
+
+        # Delete resume.json so the watchdog knows it was consumed.
+        try:
+            os.remove(RESUME_PATH)
+        except OSError:
+            pass
+
+    except Exception:
+        # A fault here must never surface to the widget frame loop.
+        pass
 
 
 def _hard_stop_player() -> None:
@@ -840,18 +1218,31 @@ def _hard_stop_player() -> None:
     (clear_dead_target.retarget_self_on_death) or on a stale enemy; combined with HeroAI
     still re-acquiring, that keeps the player jittering after the tree has already stopped.
     Drop the target and issue a stop-in-place. Fully guarded — never raises.
+
+    Order matters: flush queued actions FIRST (so the stop commands we enqueue
+    next are not immediately wiped), then enqueue ChangeTarget + Move-to-self.
+    ResetNonTransitionQueues preserves the TRANSITION queue owned by other widgets.
     """
+    # 1. Flush any already-queued Move/Interact/etc so they don't fire after Stop.
+    #    Use ResetNonTransitionQueues to leave the TRANSITION queue intact.
+    try:
+        ActionQueueManager().ResetNonTransitionQueues()
+    except Exception:
+        pass
     try:
         from Py4GWCoreLib import Player
     except Exception:
         return
+    # 2. Drop the current target (0 is never a stale agent → assertion-safe).
     try:
-        Player.ChangeTarget(0)        # 0 is never a stale agent -> assertion-safe
+        Player.ChangeTarget(0)
     except Exception:
         pass
+    # 3. Move-to-self cancels any in-flight walk; these two commands now survive
+    #    because the queue was cleared before they were enqueued.
     try:
         x, y = Player.GetXY()
-        Player.Move(float(x), float(y))   # move-to-self cancels any in-flight walk
+        Player.Move(float(x), float(y))
     except Exception:
         pass
 
@@ -860,7 +1251,19 @@ def _stop_runner() -> None:
     global _status
     if _runner is not None:
         _runner.stop()
+    # Post-stop trace: open BEFORE hard-stop so the marks bracket it.
+    _poststop_open("manual_stop")
+    if _poststop is not None:
+        try:
+            _poststop.mark("bt_stopped", _poststop_snap())
+        except Exception:
+            pass
     _hard_stop_player()
+    if _poststop is not None:
+        try:
+            _poststop.mark("hard_stop_done", _poststop_snap())
+        except Exception:
+            pass
     _splits_close("manual_stop")
     _state_log_close("manual_stop")
     _telemetry_close("manual_stop")
@@ -1470,10 +1873,25 @@ def _main_impl() -> None:
         _telemetry_sample()
         _splits_sample()
     elif _state_log_prev_running:
-        _splits_close("finished")
-        _state_log_close("finished")
-        _telemetry_close("finished")
+        reason, fail_step = _planner_outcome()
+        _splits_close(reason, fail_step=fail_step)
+        _state_log_close(reason, fail_step=fail_step)
+        _telemetry_close(reason, fail_step=fail_step)
+        # Flush leftover queued Move/Interact actions so they don't stutter after
+        # natural completion. The manual-Stop path calls this via _stop_runner();
+        # the natural-finish path bypassed it, leaving stale queues that the
+        # Environment Upkeeper drains every frame and cause visible stuttering when
+        # the next run starts. loop_to_step never reaches here (runner restarts
+        # internally and never transitions running→stopped at the widget level).
+        _hard_stop_player()
     _state_log_prev_running = running_now
+    # Post-stop trace: sample every frame for ~15s regardless of runner state.
+    if _poststop_active:
+        _poststop_sample()
+
+    # Watchdog resume hook: check once per frame; no-op when no resume.json exists
+    # or when a run is already active. Fully guarded inside the function.
+    _maybe_resume_from_watchdog()
 
     PyImGui.set_next_window_size((880, 640), PyImGui.ImGuiCond.FirstUseEver)
     PyImGui.set_next_window_bg_alpha(1.0)

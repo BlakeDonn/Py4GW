@@ -257,6 +257,14 @@ def _build_route(step: dict[str, Any], _context: JsonBTCompilerContext) -> Behav
     mode = _choice(step, "mode", "move")
     log = _bool(step.get("log", step.get("debug")), False)
     pause_on_combat = _route_pause_on_combat(step, mode)
+    # ADDITIVE, default unchanged: read per-step timeout_ms override.  When > 0
+    # it is threaded through to every BTMovement.Move call in this step, letting
+    # individual route steps loosen/tighten the 15 000 ms default without touching
+    # global options.  When absent or <= 0 the parameter is 0 (MovePath /
+    # MoveAndKillPath treat 0 as "use default 15 000"), so existing behaviour is
+    # byte-for-byte unchanged.  Only move and kill modes honour it; exit/nudge/
+    # target modes don't use BTMovement.Move's timeout directly.
+    step_timeout_ms: int = _int(step.get("timeout_ms"), 0)
     if mode == "exit":
         point = _require_point(step)
         return BT.Movement.MoveAndExitMap(
@@ -288,12 +296,14 @@ def _build_route(step: dict[str, Any], _context: JsonBTCompilerContext) -> Behav
             until_clear=until_clear,
             until_clear_range=_float(step.get("until_clear_range"), 1200.0),
             until_clear_settle_ms=_int(step.get("until_clear_settle_ms"), 2000),
+            timeout_ms=step_timeout_ms if step_timeout_ms and step_timeout_ms > 0 else 0,
         )
     return BT.Movement.MovePath(
         pos=points,
         pause_on_combat=pause_on_combat,
         tolerance=_float(step.get("tolerance"), DEFAULT_ROUTE_TOLERANCE),
         log=log,
+        timeout_ms=step_timeout_ms if step_timeout_ms and step_timeout_ms > 0 else 0,
     )
 
 
@@ -731,6 +741,116 @@ def _route_to_target_tree(step: dict[str, Any], context: JsonBTCompilerContext) 
     )
 
 
+def _dialog_send_until_closed_tree(
+    dialog_id: str | int,
+    *,
+    max_ms: int = 6000,
+    resend_ms: int = 600,
+    log: bool = False,
+) -> BehaviorTree:
+    """Return a BehaviorTree that re-sends *dialog_id* every *resend_ms* until
+    the NPC dialog window closes (``Dialog.get_active_dialog()`` returns None)
+    or *max_ms* elapses.  Always returns SUCCESS so a stubborn dialog never
+    kills the planner run.
+
+    This is the opt-in robust-send path enabled by ``"dialog_until_closed": true``
+    on an interact step.  The default single-send path is unchanged.
+    """
+    # State dict lives in the closure; one instance per compiled step so it
+    # resets cleanly across loop iterations (the node itself resets each planner
+    # step restart because ActionNode resets its own _action_done/_start_time).
+    state: dict[str, Any] = {
+        "started_ms": None,
+        "last_send_ms": None,
+        "saw_dialog": False,
+    }
+
+    def _tick() -> BehaviorTree.NodeState:
+        try:
+            import time as _time
+            from Py4GWCoreLib import Dialog, Console, ConsoleLog
+
+            now_ms = int(_time.monotonic() * 1000)
+
+            # --- initialise on first tick ---
+            if state["started_ms"] is None:
+                state["started_ms"] = now_ms
+                state["last_send_ms"] = None
+                state["saw_dialog"] = False
+
+            elapsed = now_ms - state["started_ms"]
+
+            # --- check whether the dialog is active this tick ---
+            try:
+                active = Dialog.get_active_dialog()
+            except Exception:
+                active = None  # treat query failure as "dialog gone"
+
+            if active is not None:
+                state["saw_dialog"] = True
+
+            # --- only treat "closed" as done AFTER we observed it open ---
+            if active is None and state["saw_dialog"]:
+                # Dialog was seen open and is now closed — we are done.
+                if log:
+                    ConsoleLog(
+                        "InteractDialog",
+                        f"dialog_until_closed: dialog {dialog_id!r} closed; done.",
+                        Console.MessageType.Info,
+                    )
+                state["started_ms"] = None
+                state["last_send_ms"] = None
+                state["saw_dialog"] = False
+                return BehaviorTree.NodeState.SUCCESS
+
+            # --- timeout safety valve (always exit rather than stall) ---
+            if elapsed >= max_ms:
+                ConsoleLog(
+                    "InteractDialog",
+                    f"dialog_until_closed: timed out after {elapsed}ms waiting for dialog "
+                    f"{dialog_id!r} to close; continuing anyway.",
+                    Console.MessageType.Warning,
+                )
+                state["started_ms"] = None
+                state["last_send_ms"] = None
+                state["saw_dialog"] = False
+                return BehaviorTree.NodeState.SUCCESS
+
+            # --- periodic re-send while waiting ---
+            last = state["last_send_ms"]
+            if last is None or (now_ms - last) >= resend_ms:
+                try:
+                    from Py4GWCoreLib import Player as _Player
+                    _Player.SendDialog(dialog_id)
+                    state["last_send_ms"] = now_ms
+                    if log:
+                        ConsoleLog(
+                            "InteractDialog",
+                            f"dialog_until_closed: sent {dialog_id!r} (elapsed={elapsed}ms).",
+                            Console.MessageType.Info,
+                        )
+                except Exception:
+                    pass  # never raise; will retry next tick
+
+            return BehaviorTree.NodeState.RUNNING
+
+        except Exception:
+            # Fully guarded — any unexpected error resolves as success so the
+            # run continues rather than stalling the planner.
+            state["started_ms"] = None
+            state["last_send_ms"] = None
+            state["saw_dialog"] = False
+            return BehaviorTree.NodeState.SUCCESS
+
+    return BehaviorTree(
+        BehaviorTree.ActionNode(
+            name="SendDialogUntilClosed",
+            action_fn=_tick,
+            aftercast_ms=0,
+        )
+    )
+
+
 def _interact_and_dialog_tree(step: dict[str, Any], context: JsonBTCompilerContext, dialog_id: str | int) -> BehaviorTree:
     log = _bool(step.get("log"), False)
     target = _choice(step, "target", _choice(step, "kind", "npc"))
@@ -746,13 +866,25 @@ def _interact_and_dialog_tree(step: dict[str, Any], context: JsonBTCompilerConte
             name="MoveToResolvedDialogTarget",
         )
     )
+
+    # --- opt-in robust send: resend until the dialog window closes ---
+    dialog_until_closed = _bool(step.get("dialog_until_closed"), False)
+    if dialog_until_closed:
+        max_ms = max(0, _int(step.get("dialog_max_ms"), 6000))
+        resend_ms = max(50, _int(step.get("dialog_resend_ms"), 600))
+        send_tree = _dialog_send_until_closed_tree(
+            dialog_id, max_ms=max_ms, resend_ms=resend_ms, log=log
+        )
+    else:
+        send_tree = BT.Player.SendDialog(dialog_id=dialog_id, log=log)
+
     return BT.Composite.Sequence(
         move_tree,
         _interact_delay_tree(step),
         _target_tree(step, context, target),
         BT.Player.InteractTarget(log=log),
         _dialog_delay_tree(step),
-        BT.Player.SendDialog(dialog_id=dialog_id, log=log),
+        send_tree,
         name="InteractDialog",
     )
 

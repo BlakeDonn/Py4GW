@@ -197,6 +197,11 @@ class BTRecipeRunner:
         # leaves every node byte-for-byte unchanged. Guarded so a malformed
         # options block can never break the runner.
         self._pause_timeouts_in_combat = self._read_pause_timeouts_option()
+        # GATED, default OFF: when the recipe sets options.move_timeout_retries > 0,
+        # the Move timeout watcher grants up to that many fresh timeout budgets per
+        # waypoint before hard-failing. Default 0 leaves every Move node byte-for-byte
+        # unchanged. Guarded so a malformed options block can never break the runner.
+        self._move_timeout_retries = self._read_move_timeout_retries_option()
         # GATED, default OFF: when the recipe sets options.loop_to_step to a step
         # name, the runner restarts the planner from that step each time the
         # planner finishes (instead of stopping), so the recipe repeats forever.
@@ -204,6 +209,12 @@ class BTRecipeRunner:
         # unchanged. Guarded so a malformed options block can never break the
         # runner.
         self._loop_to_step = self._read_loop_to_step_option()
+        # GATED, default OFF: when the recipe sets options.resurrection_scroll == true,
+        # the HeroAI headless tree enables automatic use of Scrolls of Resurrection
+        # on dead party members. Absent/false leaves the setting unchanged.
+        # Guarded so a malformed options block can never break the runner.
+        if self._read_resurrection_scroll_option():
+            self._botting_tree.headless_heroai.SetResurrectionScrollEnabled(True)
         # Plain recipe step name -> full planner step name (e.g. "Branch Start"
         # -> "01.005 Branch Start"). Lets quest_gate / loop_to_step reference a
         # step by its bare ``name`` instead of the index-prefixed planner name.
@@ -243,6 +254,32 @@ class BTRecipeRunner:
             self._debug(f"pause_timeouts_in_combat read skipped: {type(exc).__name__}: {exc}")
             return False
 
+    def _read_move_timeout_retries_option(self) -> int:
+        """Read the GATED ``options.move_timeout_retries`` count from the recipe.
+
+        Default OFF: returns 0 if there are no specs, the recipe can't be
+        loaded, there is no ``options`` block, or the key is absent/zero. Fully
+        guarded — a fault here must never break runner construction, and 0
+        leaves every Move timeout node in its unchanged hard-fail path. Negative
+        values are clamped to 0.
+        """
+        try:
+            if not self._specs:
+                return 0
+            recipe = load_recipe(_recipe_path(self._specs[self._start_index]))
+            options = recipe.get("options") if isinstance(recipe, dict) else None
+            if not isinstance(options, dict):
+                return 0
+            value = options.get("move_timeout_retries", 0)
+            try:
+                result = int(value or 0)
+            except Exception:
+                return 0
+            return max(0, result)
+        except Exception as exc:
+            self._debug(f"move_timeout_retries read skipped: {type(exc).__name__}: {exc}")
+            return 0
+
     def _read_loop_to_step_option(self) -> str:
         """Read the GATED ``options.loop_to_step`` step name from the recipe.
 
@@ -265,6 +302,25 @@ class BTRecipeRunner:
         except Exception as exc:
             self._debug(f"loop_to_step read skipped: {type(exc).__name__}: {exc}")
             return ""
+
+    def _read_resurrection_scroll_option(self) -> bool:
+        """Read the GATED ``options.resurrection_scroll`` flag from the recipe.
+
+        Default OFF: returns False if there are no specs, the recipe can't be
+        loaded, there is no ``options`` block, or the key is absent/false. Fully
+        guarded — a fault here must never break runner construction.
+        """
+        try:
+            if not self._specs:
+                return False
+            recipe = load_recipe(_recipe_path(self._specs[self._start_index]))
+            options = recipe.get("options") if isinstance(recipe, dict) else None
+            if not isinstance(options, dict):
+                return False
+            return bool(options.get("resurrection_scroll", False))
+        except Exception as exc:
+            self._debug(f"resurrection_scroll read skipped: {type(exc).__name__}: {exc}")
+            return False
 
     def _resolve_planner_step_name(self, requested: str) -> str | None:
         """Resolve a jump target to a full planner step name, or None.
@@ -358,6 +414,19 @@ class BTRecipeRunner:
             )
         except Exception as exc:
             self._debug(f"pause_timeouts_in_combat apply skipped: {type(exc).__name__}: {exc}")
+        try:
+            self._botting_tree.SetBlackboardValue(
+                "move_timeout_retries", int(self._move_timeout_retries)
+            )
+        except Exception as exc:
+            self._debug(f"move_timeout_retries apply skipped: {type(exc).__name__}: {exc}")
+        # FIX 1: sentinel so the post-tick heal guard can detect a cleared
+        # blackboard (RestartFromNamedPlannerStep wipes the BB, which erases
+        # the flags above; the guard in update() re-applies them the same tick).
+        try:
+            self._botting_tree.SetBlackboardValue("runtime_flags_applied", True)
+        except Exception as exc:
+            self._debug(f"runtime_flags_applied sentinel skipped: {type(exc).__name__}: {exc}")
 
     def start(self) -> None:
         self.reset()
@@ -414,6 +483,18 @@ class BTRecipeRunner:
             self._debug(traceback.format_exc())
             self._botting_tree.Stop()
             raise
+        # FIX 1: self-healing blackboard re-apply.  RestartFromNamedPlannerStep
+        # (tier-3 re-path AND DeathResync rewind) clears the shared blackboard,
+        # wiping move_timeout_retries + pause_timeouts_in_combat.  One cheap BB
+        # read per tick; if the sentinel is gone, re-apply all runtime flags now
+        # so the Move nodes always see their correct values.
+        try:
+            if self._botting_tree.IsStarted() and self._botting_tree.GetBlackboardValue(
+                "runtime_flags_applied", None
+            ) is not True:
+                self._apply_runtime_blackboard()
+        except Exception as exc:
+            self._debug(f"runtime_flags heal skipped: {type(exc).__name__}: {exc}")
         self._debug_progress()
         self._debug_state()
         # Consume a quest_gate jump request (forward or back) before judging
@@ -647,12 +728,32 @@ class BTRecipeRunner:
         runtime_steps = list(self._runtime_steps)
         state: dict[str, object] = {"was_dead": False, "dead_pos": None, "dead_map": None}
 
+        # Derive the map each step RUNS on, so the anchor scan can stay on the death's map.
+        # A route 'exit' / 'map' step with a target map transitions AFTER it executes, so the
+        # step itself keeps the prior map while the steps that follow it (including that
+        # level's entry anchor) get the new map. 0 == unknown (e.g. before the first travel).
+        def _derive_step_maps(steps: list) -> list:
+            maps: list[int] = []
+            current = 0
+            for step in steps:
+                maps.append(current)
+                try:
+                    src = getattr(step.compiled_step, "source_step", None) or {}
+                    tmap = int(src.get("target_map_id", src.get("map_id", 0)) or 0)
+                    if tmap:
+                        current = tmap
+                except Exception:
+                    pass
+            return maps
+
+        step_maps = _derive_step_maps(runtime_steps)
+
         def _reset_death() -> None:
             state["was_dead"] = False
             state["dead_pos"] = None
             state["dead_map"] = None
 
-        def _find_anchor_step_name(current_step_name: str) -> str | None:
+        def _find_anchor_step_name(current_step_name: str, target_map: int) -> str | None:
             index = None
             for i, step in enumerate(runtime_steps):
                 if step.planner_step_name == current_step_name:
@@ -661,8 +762,17 @@ class BTRecipeRunner:
             if index is None:
                 return None
             for i in range(index, -1, -1):
-                if bool(runtime_steps[i].metadata.anchor):
-                    return runtime_steps[i].planner_step_name
+                if not bool(runtime_steps[i].metadata.anchor):
+                    continue
+                # MAP-BOUNDARY GUARD: only rewind to an anchor on the SAME map as the death.
+                # Without it, dying early in a level (before that level's first anchor) finds
+                # the PREVIOUS level's shrine and rewinds the planner there while you stand in
+                # the new level -> the route walks the new map toward old-map waypoints (the
+                # cross-map "rolled back too far" bug). target_map<=0 / unknown step map => no
+                # filtering (keeps the old behavior for non-dungeon recipes).
+                if target_map and step_maps[i] and step_maps[i] != target_map:
+                    continue
+                return runtime_steps[i].planner_step_name
             return None
 
         def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
@@ -720,7 +830,7 @@ class BTRecipeRunner:
                     return BehaviorTree.NodeState.RUNNING
 
                 current_step_name = str(node.blackboard.get("current_step_name", "") or "")
-                anchor_step_name = _find_anchor_step_name(current_step_name)
+                anchor_step_name = _find_anchor_step_name(current_step_name, current_map)
                 if anchor_step_name:
                     node.blackboard["restart_step_name_request"] = anchor_step_name
                     if log:
@@ -1161,7 +1271,38 @@ class BTRecipeRunner:
         ``last_cleared_id`` de-dupes the log so a stale id is recorded once, not
         every frame. ``last_clear_ms`` gates the throttled dead-enemy branch.
         """
-        state: dict[str, object] = {"last_cleared_id": 0, "last_clear_ms": 0}
+        state: dict[str, object] = {
+            "last_cleared_id": 0,
+            "last_clear_ms": 0,
+            # Per-target console-spam suppression: maps target_id -> last console
+            # emit timestamp (ms). Capped at 64 entries; cleared on overflow.
+            # JSONL writes are always unconditional — only the console echo is
+            # gated. "retargeted_self" / "parked on self" messages are NEVER
+            # suppressed (rare + important); only "cleared_dead_enemy" and
+            # "cleared_invalid" are subject to the 5000 ms window.
+            "last_console_ms_by_target": {},
+        }
+
+        def _should_console(tid: int, now_ms: int) -> bool:
+            """Return True if this target_id should emit a console line now.
+
+            Suppresses duplicate per-target console output within a 5000 ms
+            window. The cap-and-clear on >64 entries prevents unbounded growth
+            across a long fight with many unique agent ids.
+            Only used for the noisy repeat-clear paths (cleared_dead_enemy,
+            cleared_invalid). Retargeted-self messages bypass this entirely.
+            """
+            try:
+                lc = state["last_console_ms_by_target"]
+                last = lc.get(tid, 0)
+                if now_ms - last < 5000:
+                    return False
+                if len(lc) > 64:
+                    lc.clear()
+                lc[tid] = now_ms
+                return True
+            except Exception:
+                return True  # fail-open: emit rather than swallow
 
         def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
             try:
@@ -1234,7 +1375,11 @@ class BTRecipeRunner:
                     # IMMEDIATELY (never throttled — the id is already unsafe).
                     Player.ChangeTarget(0)
                     if target_id != state["last_cleared_id"]:
-                        if log:
+                        # JSONL always written; console suppressed per-target within
+                        # 5000 ms to prevent spam (59% of console_log was this msg).
+                        if log and _should_console(
+                            int(target_id), int(Utils.GetBaseTimestamp())
+                        ):
                             self._debug(
                                 f"DeadTargetClear: cleared invalid (despawned) "
                                 f"target {target_id}."
@@ -1258,7 +1403,9 @@ class BTRecipeRunner:
                     Player.ChangeTarget(0)
                     state["last_clear_ms"] = now
                     if target_id != state["last_cleared_id"]:
-                        if log:
+                        # JSONL always written; console suppressed per-target within
+                        # 5000 ms to prevent spam (59% of console_log was this msg).
+                        if log and _should_console(int(target_id), int(now)):
                             self._debug(
                                 f"DeadTargetClear: cleared dead enemy (corpse) "
                                 f"target {target_id}."
