@@ -696,6 +696,12 @@ def _dialog_log_sample() -> None:
         pass
 
 
+# Diagnostic capture of quest 810's raw log fields to quest_dump.jsonl. Its job —
+# finding the turn-in-able vs freshly-accepted discriminator (map_to) for the quest
+# gate — is DONE and that value now lives in the gate, so this ships OFF. Flip to True
+# to re-capture (another quest, or to debug the gate); off keeps one fewer always-on
+# native reader on the frame path (the 2026-06-10 14:19 crash class).
+_QUEST_DUMP_ENABLED = False
 _quest_log_prev: str | None = None
 _quest_log_last: float = 0.0
 _QUEST_DUMP_IDS = (810,)  # Cold Vengeance
@@ -708,6 +714,8 @@ def _quest_log_sample() -> None:
     map_to, objectives text) so turn-in-able vs freshly-accepted can be told
     apart empirically. Absent-from-log is logged too (post-turn-in gap).
     """
+    if not _QUEST_DUMP_ENABLED:
+        return
     global _quest_log_prev, _quest_log_last
     now = time.time()
     if (now - _quest_log_last) < 1.0:
