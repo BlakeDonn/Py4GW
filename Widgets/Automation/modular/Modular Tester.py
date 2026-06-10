@@ -1128,6 +1128,21 @@ def _maybe_resume_from_watchdog() -> None:
         if not run_id or run_id == _resume_last_run_id:
             return  # no request, or already handled this run_id
 
+        # TTL: a stale resume.json is a landmine. Live-hit 2026-06-10 01:28: a 15-min-old
+        # leftover (staged, never acked, never cleaned) was consumed the instant a crash-
+        # rejoin landed in-game and started step-1 Travel out of the freshly-rejoined
+        # instance mid-load -> instant hard crash. Older than 180s -> delete and ignore.
+        try:
+            _age = time.time() - float(_req.get("ts") or 0)
+        except Exception:
+            _age = 0.0
+        if _age > 180.0:
+            try:
+                os.remove(RESUME_PATH)
+            except OSError:
+                pass
+            return
+
         # ACCOUNT GUARD: when resume.json carries the target account's email, only the
         # client logged into THAT account may consume it. Every client in the install
         # runs this same widget, so without this any client wins the race and starts the
