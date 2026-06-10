@@ -660,6 +660,10 @@ def _dialog_log_sample() -> None:
     _dialog_log_last = now
     try:
         from Py4GWCoreLib import Dialog
+        # MAP-READY GATE: don't poke the dialog/native layer during a zone-in
+        # (same null-deref-on-load class the position+quest samplers guard against).
+        if not Map.IsMapReady() or Map.IsMapLoading():
+            return
         buttons = Dialog.get_active_dialog_buttons() or []
     except Exception:
         return
@@ -807,6 +811,12 @@ def _position_log_sample() -> None:
         return
     _pos_log_last = now
     try:
+        # MAP-READY GATE: Player.GetXY() reads a position vector off the agent
+        # array, which is null/half-loaded during a zone-in -> native null-deref
+        # that hard-crashes Gw.exe (the post-rejoin recovery crash class, 2026-06-10).
+        # IsMapReady is False (and IsMapLoading True) throughout the instance load.
+        if not Map.IsMapReady() or Map.IsMapLoading():
+            return
         mid = int(Map.GetMapID() or 0)
         aid = int(Player.GetAgentID() or 0)
         if aid <= 0:
