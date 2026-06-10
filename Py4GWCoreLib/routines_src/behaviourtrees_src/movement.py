@@ -1084,11 +1084,14 @@ class BTMovement:
             # active planner step (the same restart_step_name_request endpoint as the
             # tier-3 re-path), capped per step via the module-level counter — once capped
             # it falls through to the normal hard-fail so the watchdog re-laps. Placed
-            # BEFORE the pause_on_combat gate so it runs for every move. Combat is NOT
-            # excluded (a moving fight re-anchors the box; a pinned-in-combat wedge — the
-            # L4 'initial room' case — must still fire); only states where the player
-            # physically cannot move (dead / knocked down) pause the window so death
-            # recovery and knockdown gauntlets don't false-trigger. Fully guarded.
+            # BEFORE the pause_on_combat gate so it runs for every move. COMBAT is excluded
+            # (revised 2026-06-10): a mode:kill step legitimately parks the char on a
+            # waypoint to fight a pack for well over the window, and restarting can't help
+            # a fight — it just re-engages the same pack, caps, and forces an expensive
+            # re-lap (live: 8/8 cap-outs were current_pause_reason=combat, all normal
+            # fights). So the window only accrues while the char is NOT fighting/dead/
+            # knocked — i.e. a true movement/pathing wedge. Genuine combat-pins fall to
+            # the 300s watchdog backstop. Fully guarded.
             try:
                 _stuck_ms: int = int(node.blackboard.get("stuck_restart_ms", 0) or 0)
                 if (_stuck_ms > 0 and not state["completed"]
@@ -1100,7 +1103,9 @@ class BTMovement:
                     _spos = Player.GetXY()
                     _cant_move: bool = False
                     try:
-                        _cant_move = bool(Checks.Player.IsDead()) or bool(Checks.Player.IsKnockedDown())
+                        _cant_move = (bool(node.blackboard.get("COMBAT_ACTIVE", False))
+                                      or bool(Checks.Player.IsDead())
+                                      or bool(Checks.Player.IsKnockedDown()))
                     except Exception:
                         _cant_move = False
                     if stuck_detector.update(float(_spos[0]), float(_spos[1]), int(_snow), _cant_move):
