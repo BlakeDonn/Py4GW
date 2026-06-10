@@ -713,6 +713,17 @@ def _quest_log_sample() -> None:
     if (now - _quest_log_last) < 1.0:
         return
     _quest_log_last = now
+    # MAP-READY GATE: the WorldContext quest array and q.marker read raw game memory
+    # that is NULL/garbage during a zone-in. A native null-deref there is a c0000005
+    # access violation that BYPASSES the try/except below and HARD-CRASHES Gw.exe
+    # (suspected cause of the 2026-06-10 14:19 post-relaunch crash, 10s into a rejoin
+    # load). Only sample once the map is fully loaded and the player agent is valid.
+    try:
+        from Py4GWCoreLib import Map, Player, Agent
+        if not Map.IsMapReady() or not Agent.IsValid(Player.GetAgentID()):
+            return
+    except Exception:
+        return
     try:
         from Py4GWCoreLib.native_src.context.WorldContext import WorldContext
         world = WorldContext.get_context()
