@@ -185,10 +185,16 @@ class BTRecipeRunner:
         self._recipes = self._compile_recipes()
         self._runtime_steps = self._build_runtime_steps()
         self._step_by_name = {step.planner_step_name: step for step in self._runtime_steps}
+        # GATED, default OFF: options.account_isolation == true gives this account its own
+        # shared-memory IsolationGroupID (party-synced; heroes inherit the owner's group),
+        # so two accounts running independent modular recipes stop cross-talking (whiteboard
+        # intents, HeroAI skill leases, multibox-flagged steps are all group-filtered).
+        # Absent/false keeps the historical hardcoded isolation_enabled=False (group 0 =
+        # global pool, required when this account multiboxes WITH other accounts).
         self._botting_tree = BottingTree(
             bot_name=self.name,
             pause_on_combat=False,
-            isolation_enabled=False,
+            isolation_enabled=self._read_account_isolation_option(),
         )
         # GATED, default OFF: when the recipe sets
         # options.pause_timeouts_in_combat == true, the Move + WaitForMapLoad
@@ -202,6 +208,12 @@ class BTRecipeRunner:
         # waypoint before hard-failing. Default 0 leaves every Move node byte-for-byte
         # unchanged. Guarded so a malformed options block can never break the runner.
         self._move_timeout_retries = self._read_move_timeout_retries_option()
+        # GATED, default OFF: when the recipe sets options.stuck_restart_ms > 0, the Move
+        # node restarts the active planner step after that long with no net displacement
+        # (player held inside a options.stuck_restart_dist box, default 150u), capped per
+        # step. Catches crawl/jitter wedges the per-waypoint timeout misses. Default 0
+        # leaves Move nodes byte-for-byte unchanged. Guarded.
+        self._stuck_restart_ms, self._stuck_restart_dist = self._read_stuck_restart_option()
         # GATED, default OFF: when the recipe sets options.loop_to_step to a step
         # name, the runner restarts the planner from that step each time the
         # planner finishes (instead of stopping), so the recipe repeats forever.
@@ -279,6 +291,60 @@ class BTRecipeRunner:
         except Exception as exc:
             self._debug(f"move_timeout_retries read skipped: {type(exc).__name__}: {exc}")
             return 0
+
+    def _read_account_isolation_option(self) -> bool:
+        """Read the GATED ``options.account_isolation`` flag from the recipe.
+
+        Default OFF: returns False (the historical hardcoded value) if there are no
+        specs, the recipe can't be loaded, there is no ``options`` block, or the key is
+        absent/false. True opts this account into its own shared-memory isolation group
+        so an independently-scripted second account can't cross-talk with it. Fully
+        guarded — a fault here must never break runner construction.
+        """
+        try:
+            if not self._specs:
+                return False
+            recipe = load_recipe(_recipe_path(self._specs[self._start_index]))
+            options = recipe.get("options") if isinstance(recipe, dict) else None
+            if not isinstance(options, dict):
+                return False
+            return bool(options.get("account_isolation", False))
+        except Exception as exc:
+            self._debug(f"account_isolation read skipped: {type(exc).__name__}: {exc}")
+            return False
+
+    def _read_stuck_restart_option(self) -> tuple[int, float]:
+        """Read the GATED ``options.stuck_restart_ms`` (+ optional ``stuck_restart_dist``).
+
+        Default OFF: returns ``(0, 150.0)`` if there are no specs, the recipe can't be
+        loaded, there is no ``options`` block, or the key is absent/zero — leaving Move
+        nodes in their unchanged path. ``stuck_restart_ms`` is the no-net-progress window
+        (ms); a move held inside a ``stuck_restart_dist``-unit box that long restarts the
+        active planner step. Fully guarded; negative ms clamps to 0, non-positive dist
+        falls back to the 150u default.
+        """
+        default_dist = 150.0
+        try:
+            if not self._specs:
+                return 0, default_dist
+            recipe = load_recipe(_recipe_path(self._specs[self._start_index]))
+            options = recipe.get("options") if isinstance(recipe, dict) else None
+            if not isinstance(options, dict):
+                return 0, default_dist
+            try:
+                ms = max(0, int(options.get("stuck_restart_ms", 0) or 0))
+            except Exception:
+                ms = 0
+            try:
+                dist = float(options.get("stuck_restart_dist", default_dist) or default_dist)
+            except Exception:
+                dist = default_dist
+            if dist <= 0:
+                dist = default_dist
+            return ms, dist
+        except Exception as exc:
+            self._debug(f"stuck_restart read skipped: {type(exc).__name__}: {exc}")
+            return 0, default_dist
 
     def _read_loop_to_step_option(self) -> str:
         """Read the GATED ``options.loop_to_step`` step name from the recipe.
@@ -420,6 +486,15 @@ class BTRecipeRunner:
             )
         except Exception as exc:
             self._debug(f"move_timeout_retries apply skipped: {type(exc).__name__}: {exc}")
+        try:
+            self._botting_tree.SetBlackboardValue(
+                "stuck_restart_ms", int(self._stuck_restart_ms)
+            )
+            self._botting_tree.SetBlackboardValue(
+                "stuck_restart_dist", float(self._stuck_restart_dist)
+            )
+        except Exception as exc:
+            self._debug(f"stuck_restart apply skipped: {type(exc).__name__}: {exc}")
         # FIX 1: sentinel so the post-tick heal guard can detect a cleared
         # blackboard (RestartFromNamedPlannerStep wipes the BB, which erases
         # the flags above; the guard in update() re-applies them the same tick).

@@ -1128,6 +1128,22 @@ def _maybe_resume_from_watchdog() -> None:
         if not run_id or run_id == _resume_last_run_id:
             return  # no request, or already handled this run_id
 
+        # ACCOUNT GUARD: when resume.json carries the target account's email, only the
+        # client logged into THAT account may consume it. Every client in the install
+        # runs this same widget, so without this any client wins the race and starts the
+        # recipe on the wrong account (live-hit 2026-06-09: bdonne33 picked up peronia's
+        # Frostmaw resume). Mismatch leaves resume.json untouched for the right client;
+        # an empty own-email (still loading) retries next frame; a payload without
+        # "account" keeps today's first-come behavior.
+        target_account = str(_req.get("account", "") or "").strip().lower()
+        if target_account:
+            try:
+                my_account = str(Player.GetAccountEmail() or "").strip().lower()
+            except Exception:
+                my_account = ""
+            if my_account != target_account:
+                return
+
         # A run is already active — don't interrupt it.
         if _runner_is_running() or _runner_is_paused():
             return

@@ -108,6 +108,85 @@ def _repath_count_increment(step_name: str, now_ms: int) -> int:
     return count
 
 
+# Module-level stuck-restart cap (mirrors _REPATH_COUNTS, independent budget). The
+# net-displacement stuck-restart restarts the active planner step when the player covers
+# no real ground for a while; this caps how many times per step so a truly dead spot
+# can't restart-loop forever (after the cap it hands off to hard-fail -> watchdog re-lap).
+_STUCK_RESTART_COUNTS: dict[str, tuple[int, int]] = {}
+
+
+def _stuck_count_get(step_name: str, now_ms: int) -> int:
+    entry = _STUCK_RESTART_COUNTS.get(step_name)
+    if entry is None:
+        return 0
+    count, last_ms = entry
+    if now_ms - last_ms > _REPATH_EXPIRY_MS:   # same 10-min expiry as re-path
+        del _STUCK_RESTART_COUNTS[step_name]
+        return 0
+    return count
+
+
+def _stuck_count_increment(step_name: str, now_ms: int) -> int:
+    count = _stuck_count_get(step_name, now_ms) + 1
+    _STUCK_RESTART_COUNTS[step_name] = (count, now_ms)
+    return count
+
+
+class _StuckDetector:
+    """Path-index-independent stuck detection via a net-displacement bounding box.
+
+    MIRROR of scripts/ecto_bot/stuck_detect.StuckDetector (kept in sync; the offline unit
+    tests live there). While the player holds inside a ``dist``-sized box, a timer accrues;
+    once it reaches ``window_ms`` of non-paused time without the box leaving ``dist``,
+    update() returns True. Any frame that would grow the box past ``dist`` re-anchors it
+    (= real ground covered = progress). This catches the crawl/jitter that the per-waypoint
+    timeout misses (the timeout resets on every path_index advance)."""
+
+    __slots__ = ("window_ms", "dist", "_minx", "_maxx", "_miny", "_maxy",
+                 "_since_ms", "_last_ms")
+
+    def __init__(self, window_ms: int, dist: float):
+        self.window_ms = int(window_ms)
+        self.dist = float(dist)
+        self.reset()
+
+    def reset(self) -> None:
+        self._minx = self._maxx = None
+        self._miny = self._maxy = None
+        self._since_ms = None
+        self._last_ms = None
+
+    def configure(self, window_ms: int, dist: float) -> None:
+        self.window_ms = int(window_ms)
+        self.dist = float(dist)
+
+    def update(self, x: float, y: float, now_ms: int, paused: bool = False) -> bool:
+        if self.window_ms <= 0:
+            self._last_ms = now_ms
+            return False
+        if paused:
+            if self._since_ms is not None and self._last_ms is not None:
+                self._since_ms += now_ms - self._last_ms
+            self._last_ms = now_ms
+            return False
+        self._last_ms = now_ms
+        if self._minx is None:
+            self._anchor(x, y, now_ms)
+            return False
+        nminx, nmaxx = min(self._minx, x), max(self._maxx, x)
+        nminy, nmaxy = min(self._miny, y), max(self._maxy, y)
+        if (nmaxx - nminx) > self.dist or (nmaxy - nminy) > self.dist:
+            self._anchor(x, y, now_ms)
+            return False
+        self._minx, self._maxx, self._miny, self._maxy = nminx, nmaxx, nminy, nmaxy
+        return (now_ms - self._since_ms) >= self.window_ms
+
+    def _anchor(self, x: float, y: float, now_ms: int) -> None:
+        self._minx = self._maxx = x
+        self._miny = self._maxy = y
+        self._since_ms = now_ms
+
+
 class BTMovement:
     """
     Public BT helper group for movement-first composite routines.
@@ -923,6 +1002,12 @@ class BTMovement:
             "retry_waypoint": None,
         }
 
+        # Per-move net-displacement stuck detector (configured per-frame from the
+        # blackboard; disabled until options.stuck_restart_ms > 0). Survives per-waypoint
+        # timeout resets (it is path_index-independent); only the fresh-execution
+        # _reset_retry_budget() clears it.
+        stuck_detector = _StuckDetector(0, 150.0)
+
         def _reset_timeout() -> None:
             """
             Reset timeout watcher state for the current waypoint.
@@ -963,6 +1048,7 @@ class BTMovement:
             """
             timeout_state["retry_count"] = 0
             timeout_state["retry_waypoint"] = None
+            stuck_detector.reset()
 
         def _timeout(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
             """
@@ -989,6 +1075,71 @@ class BTMovement:
                     _log("Move", f"Timeout watcher finished because movement failed: {state['result_reason']}.", message_type=Console.MessageType.Info, log=log)
                 _reset_timeout()
                 return BehaviorTree.NodeState.SUCCESS
+
+            # --- Net-displacement stuck-restart (GATED, default OFF) ----------------
+            # Independent of the per-waypoint timeout (which resets whenever path_index
+            # advances, so a crawl/jitter that churns path_index while covering no real
+            # ground never trips it). Measures actual ground covered via a dist-sized
+            # bounding box; after options.stuck_restart_ms of box-held time it restarts the
+            # active planner step (the same restart_step_name_request endpoint as the
+            # tier-3 re-path), capped per step via the module-level counter — once capped
+            # it falls through to the normal hard-fail so the watchdog re-laps. Placed
+            # BEFORE the pause_on_combat gate so it runs for every move. Combat is NOT
+            # excluded (a moving fight re-anchors the box; a pinned-in-combat wedge — the
+            # L4 'initial room' case — must still fire); only states where the player
+            # physically cannot move (dead / knocked down) pause the window so death
+            # recovery and knockdown gauntlets don't false-trigger. Fully guarded.
+            try:
+                _stuck_ms: int = int(node.blackboard.get("stuck_restart_ms", 0) or 0)
+                if (_stuck_ms > 0 and not state["completed"]
+                        and state["path_points"] is not None
+                        and 0 <= state["path_index"] < len(state["path_points"])):
+                    _stuck_dist: float = float(node.blackboard.get("stuck_restart_dist", 150.0) or 150.0)
+                    stuck_detector.configure(_stuck_ms, _stuck_dist)
+                    _snow: int = Utils.GetBaseTimestamp()
+                    _spos = Player.GetXY()
+                    _cant_move: bool = False
+                    try:
+                        _cant_move = bool(Checks.Player.IsDead()) or bool(Checks.Player.IsKnockedDown())
+                    except Exception:
+                        _cant_move = False
+                    if stuck_detector.update(float(_spos[0]), float(_spos[1]), int(_snow), _cant_move):
+                        stuck_detector.reset()
+                        _sname: str = str(node.blackboard.get("current_step_name", "") or "")
+                        STUCK_CAP: int = 2
+                        _scount: int = _stuck_count_get(_sname, _snow) if _sname else STUCK_CAP
+                        if _sname and _scount < STUCK_CAP:
+                            _snew: int = _stuck_count_increment(_sname, _snow)
+                            node.blackboard["restart_step_name_request"] = _sname
+                            try:
+                                _fail_log(
+                                    "Move",
+                                    f"Stuck-restart: no net progress (< {int(_stuck_dist)}u in "
+                                    f"{_stuck_ms}ms) on step '{_sname}'; restarting step "
+                                    f"(attempt {_snew}/{STUCK_CAP}).",
+                                )
+                            except Exception:
+                                pass
+                            _reset_timeout()
+                            return BehaviorTree.NodeState.RUNNING
+                        # Cap hit (or no step name): hand off by HARD-FAILING the move now,
+                        # so the planner step fails and the watchdog re-laps. Must not fall
+                        # through to the `if not pause_on_combat` RUNNING gate below (and the
+                        # path_index-resetting timeout never fires on a crawl), or a dead spot
+                        # would re-detect every window forever instead of handing off.
+                        try:
+                            _fail_log(
+                                "Move",
+                                f"Stuck-restart: cap {_scount}/{STUCK_CAP} reached on step "
+                                f"'{_sname}' (or no step name); hard-failing the step.",
+                            )
+                        except Exception:
+                            pass
+                        _finalize_move(node, "failed", "stuck_restart_cap")
+                        _reset_timeout()
+                        return BehaviorTree.NodeState.FAILURE
+            except Exception:
+                pass
 
             if not pause_on_combat:
                 _reset_timeout()
