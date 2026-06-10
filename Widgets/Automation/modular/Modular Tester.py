@@ -1144,8 +1144,11 @@ def _maybe_resume_from_watchdog() -> None:
             if my_account != target_account:
                 return
 
-        # A run is already active — don't interrupt it.
-        if _runner_is_running() or _runner_is_paused():
+        # A run is already active — don't interrupt it, UNLESS the watchdog explicitly
+        # forces (stuck-wedge re-lap: a wedged run is still ticking by definition, so a
+        # non-force resume could never break it). The start path below stops any
+        # existing runner before starting.
+        if (_runner_is_running() or _runner_is_paused()) and not bool(_req.get("force", False)):
             return
 
         # Wait until we're in-game — map loads asynchronously after a relaunch.
