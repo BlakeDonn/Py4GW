@@ -18,6 +18,7 @@ class BottingTreeServicesMixin:
             'last_return_ms': 0.0,
             'player_was_dead': False,
             'player_dead_pos': None,
+            'recovered_since_ms': None,
         }
 
         def _resolve_default_step_name() -> str:
@@ -36,6 +37,7 @@ class BottingTreeServicesMixin:
             state['last_return_ms'] = 0.0
             state['player_was_dead'] = False
             state['player_dead_pos'] = None
+            state['recovered_since_ms'] = None
             node.blackboard['party_wipe_recovery_active'] = False
 
         def _detect_revive_teleport() -> bool:
@@ -111,6 +113,25 @@ class BottingTreeServicesMixin:
 
             node.blackboard['party_wipe_recovery_active'] = True
             node.blackboard['party_wipe_recovery_step_name'] = state['step_name']
+
+            # DISARM GUARD: arming latches until an outpost, but a shrine-res party
+            # that recovers and fights on no longer needs this rescue (in-route
+            # rewinds are DeathResyncService's job). Without a disarm, the stale
+            # armed state fires at the NEXT outpost visit however much later and
+            # hijacks the planner back to the saved step (live-hit 2026-06-10:
+            # armed on an L5 shrine-res, fired 6 minutes later in Sifhalla after
+            # lap completion and walked the bot into Drakkar Lake). Party not
+            # wiped for 30s continuously => stand down. A real wipe stays wiped
+            # (or dead in ReturnToOutpost transit), so the timer never accrues
+            # and the legit arrive-at-outpost restart below still fires.
+            if not is_wiped:
+                if state['recovered_since_ms'] is None:
+                    state['recovered_since_ms'] = now
+                elif now - float(state['recovered_since_ms']) >= 30000.0:
+                    _reset_state(node)
+                    return BehaviorTree.NodeState.RUNNING
+            else:
+                state['recovered_since_ms'] = None
 
             if Map.IsMapReady() and Map.IsOutpost() and GLOBAL_CACHE.Party.IsPartyLoaded():
                 if not state['step_name']:

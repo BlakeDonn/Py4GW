@@ -682,12 +682,18 @@ class BTRecipeRunner:
             (step.planner_step_name, self._make_step_builder(step))
             for step in self._runtime_steps
         ]
+        # repeat=True (the widget's Loop flag) wraps the planner natively back to
+        # step 1 on finish, so the planner never reports Completed and
+        # _maybe_loop_to_step never fires — the two loop mechanisms are mutually
+        # exclusive and repeat silently wins (live-hit 2026-06-10: lap end wrapped
+        # to "Travel to Sifhalla" instead of looping to "To Latham"). When the
+        # recipe declares loop_to_step, it owns looping: force repeat off.
         self._botting_tree.SetCurrentNamedPlannerSteps(
             planner_steps,
             name="ModularRecipeRunner",
             auto_start=False,
             reset=reset,
-            repeat=self._loop,
+            repeat=self._loop and not bool(self._loop_to_step),
         )
 
     def _install_optional_services(self) -> None:
