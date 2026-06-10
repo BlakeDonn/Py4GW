@@ -696,6 +696,91 @@ def _dialog_log_sample() -> None:
         pass
 
 
+_quest_log_prev: str | None = None
+_quest_log_last: float = 0.0
+_QUEST_DUMP_IDS = (810,)  # Cold Vengeance
+
+
+def _quest_log_sample() -> None:
+    """Dump watched quests' raw log fields to quest_dump.jsonl on change.
+
+    Captures the state-discriminator candidates (raw log_state bits, marker,
+    map_to, objectives text) so turn-in-able vs freshly-accepted can be told
+    apart empirically. Absent-from-log is logged too (post-turn-in gap).
+    """
+    global _quest_log_prev, _quest_log_last
+    now = time.time()
+    if (now - _quest_log_last) < 1.0:
+        return
+    _quest_log_last = now
+    try:
+        from Py4GWCoreLib.native_src.context.WorldContext import WorldContext
+        world = WorldContext.get_context()
+        if world is None:
+            return
+        quest_log = world.quest_log or []
+    except Exception:
+        return
+    active_id = None
+    try:
+        active_id = int(getattr(world, "active_quest_id", 0) or 0)
+    except Exception:
+        pass
+    entries = []
+    for q in quest_log:
+        try:
+            qid = int(getattr(q, "quest_id", -1))
+            if qid not in _QUEST_DUMP_IDS:
+                continue
+            marker = None
+            try:
+                m = q.marker
+                if m is not None:
+                    marker = [round(float(m.x), 1), round(float(m.y), 1)]
+            except Exception:
+                pass
+            entry = {
+                "quest_id": qid,
+                "name": None,
+                "log_state": hex(int(getattr(q, "log_state", 0))),
+                "is_completed": bool(getattr(q, "is_completed", False)),
+                "map_from": int(getattr(q, "map_from", 0)),
+                "map_to": int(getattr(q, "map_to", 0)),
+                "marker": marker,
+                "objectives": None,
+            }
+            try:
+                entry["name"] = str(q.name_str or "")[:60]
+            except Exception:
+                pass
+            try:
+                entry["objectives"] = str(q.objectives_str or "")[:400]
+            except Exception:
+                pass
+            entries.append(entry)
+        except Exception:
+            pass
+    record = {"active_quest_id": active_id, "quests": entries}
+    key = json.dumps(record, sort_keys=True)
+    if key == _quest_log_prev:
+        return
+    _quest_log_prev = key
+    try:
+        record["t"] = time.strftime("%H:%M:%S")
+        try:
+            from Py4GWCoreLib import Map
+            record["map"] = int(Map.GetMapID())
+        except Exception:
+            pass
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "quest_dump.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record) + "\n")
+            fh.flush()
+    except Exception:
+        pass
+
+
 def _position_log_sample() -> None:
     global _pos_log_prev, _pos_log_last
     now = time.time()
@@ -1890,6 +1975,7 @@ def _main_impl() -> None:
     global _state_log_prev_running
     _install_console_tee()
     _dialog_log_sample()
+    _quest_log_sample()
     _position_log_sample()
     running_now = _runner is not None and _runner.is_running()
     if running_now:
