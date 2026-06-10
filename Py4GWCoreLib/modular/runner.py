@@ -182,6 +182,14 @@ class BTRecipeRunner:
             RecipePhaseView(name=f"{index + 1:02d}. {spec.kind.title()}: {spec.title}")
             for index, spec in enumerate(self._specs)
         ]
+        # GATED, default OFF: when the recipe sets options.loop_to_step to a step
+        # name, the runner restarts the planner from that step each time the
+        # planner finishes (instead of stopping), so the recipe repeats forever.
+        # Read BEFORE _build_runtime_steps: when set, the step list must stay FULL
+        # (not truncated to a resume point) so the loop target survives a mid-lap
+        # resume (live-hit 2026-06-10 13:33). Guarded; empty leaves the
+        # finish-and-stop behavior unchanged.
+        self._loop_to_step = self._read_loop_to_step_option()
         self._recipes = self._compile_recipes()
         self._runtime_steps = self._build_runtime_steps()
         self._step_by_name = {step.planner_step_name: step for step in self._runtime_steps}
@@ -214,13 +222,7 @@ class BTRecipeRunner:
         # step. Catches crawl/jitter wedges the per-waypoint timeout misses. Default 0
         # leaves Move nodes byte-for-byte unchanged. Guarded.
         self._stuck_restart_ms, self._stuck_restart_dist = self._read_stuck_restart_option()
-        # GATED, default OFF: when the recipe sets options.loop_to_step to a step
-        # name, the runner restarts the planner from that step each time the
-        # planner finishes (instead of stopping), so the recipe repeats forever.
-        # Absent/empty leaves the finish-and-stop behavior byte-for-byte
-        # unchanged. Guarded so a malformed options block can never break the
-        # runner.
-        self._loop_to_step = self._read_loop_to_step_option()
+        # (loop_to_step is read earlier, before _build_runtime_steps.)
         # GATED, default OFF: when the recipe sets options.resurrection_scroll == true,
         # the HeroAI headless tree enables automatic use of Scrolls of Resurrection
         # on dead party members. Absent/false leaves the setting unchanged.
@@ -653,11 +655,18 @@ class BTRecipeRunner:
 
     def _build_runtime_steps(self) -> list[RuntimeStepView]:
         runtime_steps: list[RuntimeStepView] = []
+        # When loop_to_step is set the recipe is a repeating lap whose loop target
+        # may sit BEFORE the resume point (resume mid-dungeon at step 39, loop
+        # target "To Latham" at step 7). Truncating the list to the resume point
+        # drops the target so _maybe_loop_to_step can't find it and the lap
+        # silently fails to loop (live-hit 2026-06-10 13:33). Keep the FULL list;
+        # _install_planner_steps drives the resume via the planner's start_from.
+        preserve_full = bool(self._loop_to_step)
         for recipe_offset, recipe in enumerate(self._recipes):
             phase_index = self._start_index + recipe_offset
             step_total = len(recipe.steps)
             first_step_index = 0
-            if recipe_offset == 0 and step_total > 0:
+            if recipe_offset == 0 and step_total > 0 and not preserve_full:
                 first_step_index = min(self._start_step_index, step_total - 1)
             for step_offset, compiled_step in enumerate(recipe.steps[first_step_index:], start=first_step_index):
                 step_index = step_offset + 1
@@ -688,8 +697,18 @@ class BTRecipeRunner:
         # exclusive and repeat silently wins (live-hit 2026-06-10: lap end wrapped
         # to "Travel to Sifhalla" instead of looping to "To Latham"). When the
         # recipe declares loop_to_step, it owns looping: force repeat off.
+        # With loop_to_step the full step list is preserved (see
+        # _build_runtime_steps), so begin execution at the resume step via the
+        # planner's start_from instead of truncation — the loop target stays in
+        # the list for _maybe_loop_to_step. Off (start_from=None) when not looping
+        # or when starting at step 1, keeping the legacy truncated path unchanged.
+        start_from = None
+        if self._loop_to_step and self._start_step_index > 0 and self._runtime_steps:
+            idx = min(self._start_step_index, len(self._runtime_steps) - 1)
+            start_from = self._runtime_steps[idx].planner_step_name
         self._botting_tree.SetCurrentNamedPlannerSteps(
             planner_steps,
+            start_from=start_from,
             name="ModularRecipeRunner",
             auto_start=False,
             reset=reset,
