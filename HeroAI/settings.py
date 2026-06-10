@@ -445,3 +445,32 @@ class Settings:
         if ini_handler is None:
             return
         ini_handler.write_key("ResurrectionScroll", "SkipIfResAvailable", str(bool(enabled)))
+
+    RESURRECTION_SCROLL_DEFAULT_MIN_DEAD = 3
+    RESURRECTION_SCROLL_DEFAULT_MIN_INTERVAL_SECONDS = 180
+
+    def get_account_resurrection_scroll_min_dead(self, account_email: str | None = None) -> int:
+        ini_handler = self._get_account_settings_handler(account_email)
+        if ini_handler is None:
+            return self.RESURRECTION_SCROLL_DEFAULT_MIN_DEAD
+        value = ini_handler.read_int("ResurrectionScroll", "MinDeadPartyMembers", self.RESURRECTION_SCROLL_DEFAULT_MIN_DEAD)
+        return max(1, int(value))
+
+    def set_account_resurrection_scroll_min_dead(self, value: int, account_email: str | None = None) -> None:
+        ini_handler = self._get_account_settings_handler(account_email)
+        if ini_handler is None:
+            return
+        ini_handler.write_key("ResurrectionScroll", "MinDeadPartyMembers", str(max(1, int(value))))
+
+    def get_account_resurrection_scroll_min_interval_seconds(self, account_email: str | None = None) -> int:
+        ini_handler = self._get_account_settings_handler(account_email)
+        if ini_handler is None:
+            return self.RESURRECTION_SCROLL_DEFAULT_MIN_INTERVAL_SECONDS
+        value = ini_handler.read_int("ResurrectionScroll", "MinIntervalSeconds", self.RESURRECTION_SCROLL_DEFAULT_MIN_INTERVAL_SECONDS)
+        return max(0, int(value))
+
+    def set_account_resurrection_scroll_min_interval_seconds(self, value: int, account_email: str | None = None) -> None:
+        ini_handler = self._get_account_settings_handler(account_email)
+        if ini_handler is None:
+            return
+        ini_handler.write_key("ResurrectionScroll", "MinIntervalSeconds", str(max(0, int(value))))

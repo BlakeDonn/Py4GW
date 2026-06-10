@@ -1,3 +1,7 @@
+import json
+import os
+from datetime import datetime
+
 import Py4GW
 import PyImGui
 
@@ -17,6 +21,7 @@ from Py4GWCoreLib import ThrottledTimer
 from Py4GWCoreLib import Timer
 from Py4GWCoreLib.GlobalCache.SharedMemory import AccountStruct
 from Py4GWCoreLib.GlobalCache.WhiteboardLocks import claim_resurrection_target
+from Py4GWCoreLib.GlobalCache.WhiteboardLocks import post_resurrection_lock
 from Py4GWCoreLib.ImGui_src.IconsFontAwesome5 import IconsFontAwesome5
 from Py4GWCoreLib.py4gwcorelib_src.Console import Console
 from Py4GWCoreLib.py4gwcorelib_src.Console import ConsoleLog
@@ -57,6 +62,46 @@ _res_cache: list[tuple[int, str, str]] = []
 _cache_built = False
 _last_was_explorable = False
 _on_cooldown = False
+
+# Durable burn-rate tracking + throttle state (frostmaw-farm-bot-fixes).
+_USAGE_LOG_PATH = os.path.join(Console.get_projects_path(), "Logs", "modular_bot", "res_scroll_usage.jsonl")
+_session_use_count = 0
+_last_use_label = ""
+_use_spacing_timer = Timer()
+_use_spacing_timer.Start()
+_last_hold_reason: str | None = None
+
+
+def _log_usage_event(event: str, **fields) -> None:
+    """Append one JSONL line per scroll decision; flush+fsync so the burn
+    history survives a hard Gw.exe crash. Never raises into the tick."""
+    try:
+        payload: dict = {
+            "ts": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "event": event,
+            "account": str(Player.GetAccountEmail() or ""),
+        }
+        try:
+            payload["map_id"] = int(Map.GetMapID())
+        except Exception:
+            payload["map_id"] = 0
+        payload.update(fields)
+        os.makedirs(os.path.dirname(_USAGE_LOG_PATH), exist_ok=True)
+        with open(_USAGE_LOG_PATH, "a", encoding="utf-8") as log_file:
+            log_file.write(json.dumps(payload) + "\n")
+            log_file.flush()
+            os.fsync(log_file.fileno())
+    except Exception:
+        pass
+
+
+def _log_hold(reason: str, dead_count: int, min_dead: int) -> None:
+    """Log a suppressed cast once per hold episode (reason change), not per tick."""
+    global _last_hold_reason
+    if reason == _last_hold_reason:
+        return
+    _last_hold_reason = reason
+    _log_usage_event("hold", reason=reason, dead_count=int(dead_count), min_dead=int(min_dead))
 
 
 def _get_same_party_accounts() -> list[AccountStruct]:
@@ -215,6 +260,7 @@ def toggle_all_accounts() -> bool:
 
 def tick() -> None:
     global _on_cooldown, _status_text, _cache_built, _last_was_explorable
+    global _session_use_count, _last_use_label, _last_hold_reason
 
     _settings.ensure_initialized()
     _consume_toggle_messages()
@@ -260,21 +306,25 @@ def tick() -> None:
         _status_text = "Player is dead"
         return
 
-    dead_ally_id = claim_resurrection_target(
-        Routines.Agents.GetDeadAllyArray(Range.Earshot.value),
-        skill_id=0,
-        aftercast_delay=_USE_COOLDOWN_MS,
-    )
-    if dead_ally_id == 0:
-        if Routines.Agents.GetDeadAlly(Range.Earshot.value) != 0:
-            _status_text = "Dead party member locked by another account"
-        else:
-            _status_text = "All alive"
+    dead_allies = Routines.Agents.GetDeadAllyArray(Range.Earshot.value)
+    dead_count = len(dead_allies)
+    if dead_count == 0:
+        _status_text = "All alive"
         _on_cooldown = False
+        _last_hold_reason = None
         return
 
+    # All hold checks run BEFORE claiming a whiteboard target: claiming and
+    # then bailing would lock the dead ally for 8 s against other accounts'
+    # res logic.
     if skip_if_res_available and _alive_party_member_has_res_skill():
         _status_text = "Dead party member - res skill available"
+        return
+
+    min_dead = _settings.get_account_resurrection_scroll_min_dead()
+    if dead_count < min_dead:
+        _status_text = f"{dead_count} dead < threshold {min_dead} - holding scroll"
+        _log_hold("below_threshold", dead_count, min_dead)
         return
 
     if not _aftercast_timer.HasElapsed(_AFTERCAST_MS):
@@ -285,18 +335,58 @@ def tick() -> None:
         _status_text = "Dead party member - waiting cooldown"
         return
 
+    min_interval_ms = _settings.get_account_resurrection_scroll_min_interval_seconds() * 1000
+    if _session_use_count > 0 and min_interval_ms > 0 and not _use_spacing_timer.HasElapsed(min_interval_ms):
+        remaining_s = max(0.0, (min_interval_ms - _use_spacing_timer.GetElapsedTime()) / 1000.0)
+        _status_text = f"{dead_count} dead - rate limited, next scroll in {remaining_s:.0f}s"
+        _log_hold("interval", dead_count, min_dead)
+        return
+
     item_id = GLOBAL_CACHE.Inventory.GetFirstModelID(_SCROLL_MODEL_ID)
     if item_id == 0:
         _status_text = "Dead party member - no scroll in inventory"
+        _log_hold("no_scroll", dead_count, min_dead)
         return
 
+    dead_ally_id = claim_resurrection_target(dead_allies, skill_id=0, aftercast_delay=_USE_COOLDOWN_MS)
+    if dead_ally_id == 0:
+        _status_text = "Dead party member locked by another account"
+        return
+    # The scroll rezzes every dead party member in earshot, so claim the whole
+    # pile - otherwise a second scroll-enabled account burns another scroll on
+    # the same group before this one's res lands.
+    for other_id in dead_allies:
+        if int(other_id) != int(dead_ally_id):
+            post_resurrection_lock(int(other_id), skill_id=0, aftercast_delay=_USE_COOLDOWN_MS)
+
+    scrolls_before = 0
+    try:
+        scrolls_before = int(GLOBAL_CACHE.Inventory.GetModelCount(_SCROLL_MODEL_ID))
+    except Exception:
+        pass
+
     Player.ChangeTarget(dead_ally_id)
-    ConsoleLog(MODULE_NAME, f"Party member dead, using Scroll of Resurrection on {dead_ally_id}", Console.MessageType.Info)
+    ConsoleLog(
+        MODULE_NAME,
+        f"{dead_count} party member(s) dead, using Scroll of Resurrection on {dead_ally_id}",
+        Console.MessageType.Info,
+    )
     GLOBAL_CACHE.Inventory.UseItem(item_id)
     _aftercast_timer.Reset()
     _on_cooldown = True
     _cooldown_timer.Reset()
-    _status_text = "Used scroll!"
+    _use_spacing_timer.Reset()
+    _session_use_count += 1
+    _last_use_label = datetime.now().strftime("%H:%M:%S")
+    _last_hold_reason = None
+    _status_text = f"Used scroll ({_session_use_count} this session)"
+    _log_usage_event(
+        "use",
+        dead_count=dead_count,
+        dead_ids=[int(agent_id) for agent_id in dead_allies],
+        target=int(dead_ally_id),
+        scrolls_left=max(0, scrolls_before - 1),
+    )
 
 
 def draw_settings() -> None:
@@ -327,9 +417,24 @@ def draw_settings() -> None:
                 if new_skip != skip:
                     _settings.set_account_resurrection_scroll_skip_if_res_available(new_skip, account_email)
 
+                min_dead = _settings.get_account_resurrection_scroll_min_dead(account_email)
+                new_min_dead = PyImGui.input_int(f"Min dead party members##res_scroll_min_dead_{account_email}", min_dead)
+                if new_min_dead != min_dead and new_min_dead >= 1:
+                    _settings.set_account_resurrection_scroll_min_dead(new_min_dead, account_email)
+
+                min_interval = _settings.get_account_resurrection_scroll_min_interval_seconds(account_email)
+                new_min_interval = PyImGui.input_int(f"Min seconds between scrolls##res_scroll_interval_{account_email}", min_interval)
+                if new_min_interval != min_interval and new_min_interval >= 0:
+                    _settings.set_account_resurrection_scroll_min_interval_seconds(new_min_interval, account_email)
+
         PyImGui.spacing()
         PyImGui.separator()
         PyImGui.text(f"Local status: {_status_text}")
+        usage_line = f"Scrolls used this session: {_session_use_count}"
+        if _last_use_label:
+            usage_line += f" (last at {_last_use_label})"
+        PyImGui.text(usage_line)
+        PyImGui.text_disabled("Usage log: Logs/modular_bot/res_scroll_usage.jsonl")
 
         if _res_cache:
             PyImGui.spacing()
