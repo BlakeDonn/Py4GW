@@ -17,6 +17,7 @@
     {"type": "route", "name": "Back to Latham", "points": [[1182, 25463]], "mode": "kill"},
     {"type": "interact", "id": "0x832A01", "npc": "LATHAM", "name": "Dialog - Latham (accept quest)", "action": "dialog", "target": "npc", "dialog_delay_ms": 1500, "dialog_until_closed": true, "dialog_max_ms": 6000, "dialog_resend_ms": 600},
     {"type": "route", "name": "To Exit", "points": [[1696, 25953]], "mode": "kill"},
+    {"type": "quest_gate", "name": "Quest gate - Cold Vengeance freshly accepted", "quest_id": 810, "require_map_to": 630, "if_not": "To Latham", "max_retries": 2, "log": true},
     {"type": "route", "name": "Leave Jaga Moraine (start run)", "point": [1697, 26200], "target_map_id": 630, "mode": "exit", "tolerance": 50},
     {"type": "inventory", "mode": "pcons", "multibox": true, "action": "use_consumables"},
     {"type": "route", "name": "Path", "points": [[-11545, 15235], [-10322, 13097], [-10669, 12807], [-10750, 10900]], "mode": "kill"},

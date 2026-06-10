@@ -515,6 +515,13 @@ def _build_quest_gate(step: dict[str, Any], context: JsonBTCompilerContext) -> B
     path is wrapped so a fault (bad quest API, missing blackboard, malformed
     target) can never crash the tree — it just falls through to the next step.
     """
+    # Marker mode: presence of require_map_to switches to the settle-and-judge
+    # gate (_build_quest_marker_gate) — is_completed is unreliable for
+    # repeatable quests, the quest marker's map_to is not. Legacy
+    # if_active/if_completed/if_absent mode is unchanged when the key is absent.
+    if step.get("require_map_to") is not None:
+        return _build_quest_marker_gate(step, context)
+
     quest_id = _int(step.get("quest_id", step.get("id")), 0)
     if_active = _optional_str(step.get("if_active"))
     if_completed = _optional_str(step.get("if_completed"))
@@ -586,6 +593,153 @@ def _build_quest_gate(step: dict[str, Any], context: JsonBTCompilerContext) -> B
 
     return BehaviorTree(
         BehaviorTree.ActionNode(name=f"QuestGate::{quest_id}", action_fn=_gate)
+    )
+
+
+# Per-(recipe, quest) bounce ledger for marker-mode quest gates. Module-level
+# because nothing else survives a gate-triggered jump: the planner restart
+# rebuilds node closures AND wipes the shared blackboard. Entries self-expire
+# (15 min) and a passing gate clears its key, so later laps never inherit a
+# stale count.
+_QUEST_GATE_BOUNCES: dict[tuple[str, int], list[float]] = {}
+
+
+def _build_quest_marker_gate(step: dict[str, Any], context: JsonBTCompilerContext) -> BehaviorTree:
+    """Marker-mode quest gate: block progression until the quest LOOKS right.
+
+    Schema::
+
+        {"type": "quest_gate", "quest_id": 810,
+         "require_map_to": 630,     # marker target map of the wanted state
+         "if_not": "To Latham",    # bounce target while retries remain
+         "max_retries": 2,          # bounces before hard-failing the planner
+         "settle_ms": 10000}        # max wait for the quest log to settle
+
+    Empirics (2026-06-10, quest 810 Cold Vengeance): ``is_completed`` is useless
+    for repeatable quests, but the quest marker's ``map_to`` is ground truth once
+    the log settles — 630 (dungeon) when freshly accepted, 546 (Jaga, Latham)
+    when turn-in-able, entry ABSENT in the turned-in-but-not-reaccepted gap.
+    After every map load the first reads are garbage (log_state 0x0, map_to 883,
+    marker null) for ~1–2s, so the gate waits for a non-null marker before
+    judging and debounces "absent" for 2s.
+
+    Outcomes: match -> SUCCESS (fall through); mismatch/absent/settle-timeout ->
+    jump to ``if_not`` while bounces remain, else FAILURE (loud planner_failed —
+    a persistently wrong quest state must stop the run, not enter the dungeon
+    questless; live-hit 2026-06-10 11:06).
+    """
+    quest_id = _int(step.get("quest_id", step.get("id")), 0)
+    require_map_to = _int(step.get("require_map_to"), 0)
+    if_not = _optional_str(step.get("if_not"))
+    max_retries = max(0, _int(step.get("max_retries"), 2))
+    settle_ms = max(1000, _int(step.get("settle_ms"), 10000))
+    log = _bool(step.get("log"), False)
+    recipe_name = context.recipe_name
+    ledger_key = (str(recipe_name), int(quest_id))
+    state: dict[str, Any] = {"started_ms": None, "absent_since_ms": None}
+
+    def _reset() -> None:
+        state["started_ms"] = None
+        state["absent_since_ms"] = None
+
+    def _read_map_to() -> str | int:
+        """Return 'unsettled' | 'absent' | int(map_to) for ``quest_id``."""
+        try:
+            from Py4GWCoreLib.native_src.context.WorldContext import WorldContext
+
+            world = WorldContext.get_context()
+            quest_log = world.quest_log if world is not None else None
+        except Exception:
+            return "unsettled"
+        if not quest_log:
+            # An entirely empty log means the world hasn't synced (this char
+            # always has quests) — never judge "absent" off it.
+            return "unsettled"
+        entry = None
+        for quest in quest_log:
+            if int(getattr(quest, "quest_id", -1)) == int(quest_id):
+                entry = quest
+                break
+        if entry is None:
+            return "absent"
+        try:
+            marker = entry.marker
+        except Exception:
+            marker = None
+        if marker is None:
+            return "unsettled"  # post-load garbage window: marker not computed yet
+        return int(getattr(entry, "map_to", 0))
+
+    def _bounce_or_fail(node: BehaviorTree.Node, reason: str) -> BehaviorTree.NodeState:
+        import time as _time
+
+        now = _time.monotonic()
+        bounces = _QUEST_GATE_BOUNCES.setdefault(ledger_key, [])
+        bounces[:] = [t for t in bounces if now - t < 900.0]
+        bounces.append(now)
+        if len(bounces) > max_retries:
+            _log_quest_gate(recipe_name, quest_id, f"marker:{reason}:retries_exhausted", None)
+            return BehaviorTree.NodeState.FAILURE
+        if if_not:
+            _log_quest_gate(
+                recipe_name, quest_id,
+                f"marker:{reason} (bounce {len(bounces)}/{max_retries})", str(if_not),
+            )
+            try:
+                node.blackboard[MODULAR_JUMP_REQUEST_KEY] = str(if_not)
+            except Exception:
+                return BehaviorTree.NodeState.FAILURE
+            return BehaviorTree.NodeState.SUCCESS  # runner consumes the jump post-tick
+        _log_quest_gate(recipe_name, quest_id, f"marker:{reason}:no_if_not", None)
+        return BehaviorTree.NodeState.FAILURE
+
+    def _gate(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        try:
+            import time as _time
+
+            now_ms = int(_time.monotonic() * 1000)
+            if state["started_ms"] is None:
+                state["started_ms"] = now_ms
+                state["absent_since_ms"] = None
+            elapsed = now_ms - state["started_ms"]
+
+            result = _read_map_to()
+
+            if result == "unsettled":
+                state["absent_since_ms"] = None
+                if elapsed >= settle_ms:
+                    _reset()
+                    return _bounce_or_fail(node, "settle_timeout")
+                return BehaviorTree.NodeState.RUNNING
+
+            if result == "absent":
+                if state["absent_since_ms"] is None:
+                    state["absent_since_ms"] = now_ms
+                if (now_ms - state["absent_since_ms"] >= 2000) or elapsed >= settle_ms:
+                    _reset()
+                    return _bounce_or_fail(node, "absent")
+                return BehaviorTree.NodeState.RUNNING
+
+            state["absent_since_ms"] = None
+            if int(result) == int(require_map_to):
+                _QUEST_GATE_BOUNCES.pop(ledger_key, None)
+                if log:
+                    _log_quest_gate(recipe_name, quest_id, f"marker:pass map_to={result}", None)
+                _reset()
+                return BehaviorTree.NodeState.SUCCESS
+            _reset()
+            return _bounce_or_fail(node, f"map_to={result}")
+
+        except Exception as exc:  # fail-open, never crash the tree (house style)
+            _reset()
+            try:
+                _log_quest_gate(recipe_name, quest_id, f"marker:error:{type(exc).__name__}", None)
+            except Exception:
+                pass
+            return BehaviorTree.NodeState.SUCCESS
+
+    return BehaviorTree(
+        BehaviorTree.ActionNode(name=f"QuestMarkerGate::{quest_id}", action_fn=_gate)
     )
 
 
