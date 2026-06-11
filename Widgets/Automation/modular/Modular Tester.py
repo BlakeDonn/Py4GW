@@ -90,6 +90,11 @@ _dialog_log_last = 0.0
 _pos_log_prev = None
 _pos_log_last = 0.0
 
+# Cached account email (Player.GetAccountEmail() is empty on the login screen / early
+# frames). Once non-empty it's stable for the session, so cache it the first time it reads
+# — the per-account log demuxing (position dump / console tee / state log) depends on it.
+_account_email_cache: str = ""
+
 # --- inventory-pressure sampler (Track A; always-on like position_dump) ------
 _INVENTORY_LOG_ENABLED = True
 _inv_log_last = 0.0
@@ -505,6 +510,36 @@ _CONSOLE_TYPE_NAMES = {
 }
 
 
+def _account_email() -> str:
+    """Cached account email, '' until login resolves it. Never raises.
+
+    Player.GetAccountEmail() is empty on the login screen / early frames; once it reads
+    non-empty it is cached for the session (the email is stable per client). Used to
+    demux the shared logs by account so a second client can't poison this client's
+    crash-recovery watchdog.
+    """
+    global _account_email_cache
+    if _account_email_cache:
+        return _account_email_cache
+    try:
+        email = str(Player.GetAccountEmail() or "").strip()
+    except Exception:
+        return ""
+    if email:
+        _account_email_cache = email
+    return _account_email_cache
+
+
+def _account_slug(email: str) -> str:
+    """email -> filesystem slug: lowercased, every char not in [a-z0-9] -> '_'.
+
+    KEEP IN SYNC with scripts/frostmaw_watchdog/logsource.py `account_slug` (the watchdog
+    derives the same per-account position_dump filename). The two live in different repos,
+    so the 3-line logic is duplicated deliberately.
+    """
+    return "".join(c if c.isalnum() else "_" for c in (email or "").lower())
+
+
 def _console_log_path() -> str:
     return os.path.join(modular_logs_root(), "console_log.jsonl")
 
@@ -536,6 +571,10 @@ def _console_tee_write(sender: object, message: object, message_type: object) ->
             "sender": str(sender),
             "message": str(message),
             "type": _console_type_name(message_type),
+            # acct demuxes the SHARED console_log.jsonl: every client tees here, so the
+            # watchdog filters "Planner tree failed." to its configured account. "" when
+            # not yet logged in (kept, not dropped — pre-login lines stay backward-compat).
+            "acct": _account_email(),
         }
         path = _console_log_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -653,7 +692,10 @@ def _state_log_open(recipe: str) -> None:
     except Exception:
         _state_log_fh = None
         return
-    _state_log_event("start", recipe=recipe)
+    # account binds this log to the client that wrote it: the watchdog's newest_state_log
+    # skips a foreign client's run rather than driving recovery off it. "" if login hasn't
+    # resolved yet (file stays eligible — backward compat).
+    _state_log_event("start", recipe=recipe, account=_account_email())
 
 
 def _state_log_party() -> None:
@@ -853,6 +895,15 @@ def _position_log_sample() -> None:
         y = round(float(y), 1)
     except Exception:
         return
+    # PER-ACCOUNT FILE: the watchdog's post-relaunch settle gate is FRESHNESS-based, so a
+    # shared position_dump.jsonl kept fresh by a SECOND client masks that the relaunched
+    # Frostmaw client is still loading -> resume staged mid-zone-in -> proven hard-crash
+    # (2026-06-09). Stamping a shared file is NOT enough; the file itself must be per-account.
+    # Until the email resolves (login screen / early frames) SKIP writing — the file is
+    # diagnostic, so losing pre-login lines is fine.
+    email = _account_email()
+    if not email:
+        return
     key = "{0}|{1}|{2}".format(mid, int(x / 15), int(y / 15))
     if key == _pos_log_prev:
         return
@@ -860,8 +911,10 @@ def _position_log_sample() -> None:
     try:
         root = modular_logs_root()
         os.makedirs(root, exist_ok=True)
-        with open(os.path.join(root, "position_dump.jsonl"), "a", encoding="utf-8") as fh:
-            fh.write(json.dumps({"t": time.strftime("%H:%M:%S"), "map": mid, "x": x, "y": y}) + "\n")
+        name = "position_dump_{0}.jsonl".format(_account_slug(email))
+        with open(os.path.join(root, name), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"t": time.strftime("%H:%M:%S"), "map": mid,
+                                 "x": x, "y": y, "acct": email}) + "\n")
             fh.flush()
     except Exception:
         pass
