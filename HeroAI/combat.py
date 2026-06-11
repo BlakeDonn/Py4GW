@@ -667,7 +667,7 @@ class CombatClass:
         if self.is_targeting_enabled and party_target != 0:
             current_target = Player.GetTargetID()
             if current_target != party_target:
-                if Agent.IsLiving(party_target) and not self._is_blacklisted_enemy_target(party_target):
+                if Agent.IsLiving(party_target) and not Agent.IsDead(party_target) and not self._is_blacklisted_enemy_target(party_target):
                     _, alliegeance = Agent.GetAllegiance(party_target)
                     if (
                         alliegeance != 'Ally'
@@ -1854,8 +1854,9 @@ class CombatClass:
             if not is_ready_to_cast or target_agent_id == 0:
                 continue
 
-            if not Agent.IsLiving(target_agent_id):
-                continue
+            if self.skills[slot].custom_skill_data.Nature != SkillNature.Resurrection.value:
+                if not Agent.IsLiving(target_agent_id):
+                    continue
 
             return slot, target_agent_id
 
