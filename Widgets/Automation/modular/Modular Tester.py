@@ -16,6 +16,9 @@ from Py4GWCoreLib import ActionQueueManager
 from Py4GWCoreLib import Agent
 from Py4GWCoreLib import Console
 from Py4GWCoreLib import ConsoleLog
+from Py4GWCoreLib import Inventory
+from Py4GWCoreLib import Item
+from Py4GWCoreLib import ItemArray
 from Py4GWCoreLib import Map
 from Py4GWCoreLib import Party
 from Py4GWCoreLib import Player
@@ -86,6 +89,12 @@ _dialog_log_prev = None
 _dialog_log_last = 0.0
 _pos_log_prev = None
 _pos_log_last = 0.0
+
+# --- inventory-pressure sampler (Track A; always-on like position_dump) ------
+_INVENTORY_LOG_ENABLED = True
+_inv_log_last = 0.0
+_inv_prev_free = None   # None = unseeded (first ready frame emits trigger "start")
+_inv_prev_map = None
 
 # --- rich run telemetry (ADDITIVE; coexists with the state logger above) -----
 # Pure recorder lives in scripts/ecto_bot; this is the thin runtime adapter.
@@ -1178,6 +1187,102 @@ def _spec_from_relative_path(relative_path: str) -> RecipeSpec:
     return RecipeSpec(kind=kind, key=key, title=title)
 
 
+def _inventory_log_sample() -> None:
+    """Track A: slots-free series + bag snapshots -> inventory_pressure.jsonl.
+
+    Emits a "sample" line on slots-free change / map change / first ready
+    frame, and a "bags" stack snapshot (model+qty, bags 1-4) on map change --
+    consecutive bag diffs are the offline loot-per-lap measurement
+    (python -m ecto_bot.inventory_pressure). Always-on like position_dump;
+    polls at most once per 5s, writes only on change. Never raises.
+    """
+    global _inv_log_last, _inv_prev_free, _inv_prev_map
+    if not _INVENTORY_LOG_ENABLED:
+        return
+    now = time.time()
+    if (now - _inv_log_last) < 5.0:
+        return
+    _inv_log_last = now
+    try:
+        # MAP-READY GATE: native reads during zone-in hard-crash Gw.exe.
+        if not Map.IsMapReady() or Map.IsMapLoading():
+            return
+        mid = int(Map.GetMapID() or 0)
+        free = int(Inventory.GetFreeSlotCount())
+        used, capacity = Inventory.GetInventorySpace()
+    except Exception:
+        return
+
+    first = _inv_prev_free is None
+    map_changed = (not first) and mid != _inv_prev_map
+    free_changed = (not first) and free != _inv_prev_free
+    if not (first or map_changed or free_changed):
+        return
+    trigger = "start" if first else ("map_change" if map_changed else "slots_change")
+    _inv_prev_free = free
+    _inv_prev_map = mid
+
+    base: dict = {
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "ms": int(now * 1000),
+        "run": "",
+        "event": "sample",
+        "trigger": trigger,
+        "map_id": mid,
+        "free": free,
+        "used": int(used),
+        "capacity": int(capacity),
+    }
+    try:
+        base["account"] = str(Player.GetAccountEmail() or "")
+    except Exception:
+        pass
+    try:
+        base["gold"] = int(Inventory.GetGoldOnCharacter())
+    except Exception:
+        pass
+    try:
+        if _runner is not None and _runner.is_running():
+            base["run"] = _run_ts
+            base["step"] = str(_runner.get_current_step_name() or "")
+            base["step_idx"] = int(_runner.get_step_progress()[0])
+    except Exception:
+        pass
+
+    lines = [base]
+    if first or map_changed:
+        try:
+            counts: dict = {}
+            bags = ItemArray.CreateBagList(1, 2, 3, 4)
+            for item_id in ItemArray.GetItemArray(bags) or []:
+                try:
+                    model = int(Item.GetModelID(item_id) or 0)
+                    qty = int(Item.Properties.GetQuantity(item_id) or 0)
+                except Exception:
+                    continue
+                if model:
+                    counts[model] = counts.get(model, 0) + max(1, qty)
+            bag_line = dict(base)
+            bag_line["event"] = "bags"
+            for drop in ("free", "used", "capacity", "gold"):
+                bag_line.pop(drop, None)
+            bag_line["items"] = [{"model": m, "qty": q} for m, q in sorted(counts.items())]
+            lines.append(bag_line)
+        except Exception:
+            pass
+
+    try:
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "inventory_pressure.jsonl"), "a", encoding="utf-8") as fh:
+            for obj in lines:
+                fh.write(json.dumps(obj) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception:
+        pass
+
+
 def _emit_run_manifest(relative_path: str, start_step_index: int, loop: bool) -> None:
     """One-line run manifest -> run_manifest.jsonl (Track A).
 
@@ -2091,6 +2196,7 @@ def _main_impl() -> None:
     _dialog_log_sample()
     _quest_log_sample()
     _position_log_sample()
+    _inventory_log_sample()
     running_now = _runner is not None and _runner.is_running()
     if running_now:
         try:
