@@ -86,7 +86,7 @@ SHADOW_OF_HASTE_TIMEOUT_MS = 12000
 MAP_LOAD_TIMEOUT_MS = 20000
 MOVEMENT_TIMEOUT_MS = 15000
 DEATH_RECOVERY_SETTLE_MS = 10000
-RETURN_TO_OUTPOST_TIMEOUT_MS = 5000
+RETURN_TO_OUTPOST_TIMEOUT_MS = 20000
 MOVE_TOLERANCE = 125
 LOOT_RANGE = 2000.0
 RETURN_TARGET_SEARCH_RADIUS = 1200.0
@@ -96,6 +96,7 @@ DEFENSE_TRIGGER_TOLERANCE = 175
 KILL_CONFIRM_RANGE = Range.Nearby.value
 KILL_CLEAR_POLLS_REQUIRED = 3
 LOOT_COMPLETION_TIMEOUT_MS = 8000
+LOOT_PHASE_HARD_TIMEOUT_MS = 60000
 LOOT_CLEAR_POLLS_REQUIRED = 2
 
 DYE_MODEL_ID = 146
@@ -358,6 +359,17 @@ def advance_failure_recovery(bot_instance: Botting) -> None:
     if runtime.recovery_coroutine is None:
         return
 
+    # The recovery coroutine is module-level and would keep driving the
+    # character after the user presses Stop.
+    if not bot_instance.config.fsm_running:
+        ConsoleLog(BOT_NAME, "Bot stopped during recovery; cancelling the recovery sequence.", Py4GW.Console.MessageType.Info)
+        try:
+            runtime.recovery_coroutine.close()
+        except Exception:
+            pass
+        runtime.recovery_coroutine = None
+        return
+
     try:
         next(runtime.recovery_coroutine)
     except StopIteration:
@@ -366,19 +378,30 @@ def advance_failure_recovery(bot_instance: Botting) -> None:
     except Exception as exc:
         ConsoleLog(BOT_NAME, f"Recovery sequence failed: {exc}", Py4GW.Console.MessageType.Error)
         runtime.recovery_coroutine = None
+        # Resuming without a jump would continue a suspended mid-farm state in
+        # an arbitrary context; restart the loop from its known entry instead.
+        bot_instance.config.FSM.jump_to_state_by_name("Ensure Anjeka")
         bot_instance.config.FSM.resume()
 
 
 def run_failure_watchdog(bot_instance: Botting) -> None:
+    # Without this gate the watchdog runs while the bot is stopped (main() ticks
+    # whenever the widget is enabled) and a death anywhere would seize the
+    # character and restart the FSM.
+    if not bot_instance.config.fsm_running:
+        return
+
     if runtime.recovery_coroutine is not None or _is_normal_reset_in_progress(bot_instance):
+        return
+
+    # IsExplorable includes MapValid (map ready, no cinematic, party loaded);
+    # agent reads during a map load can hard-crash the client.
+    if not Routines.Checks.Map.IsExplorable():
         return
 
     player_id = Player.GetAgentID()
     if player_id and Agent.IsDead(player_id):
         _begin_failure_recovery(bot_instance, "death watchdog")
-        return
-
-    if not Routines.Checks.Map.MapValid():
         return
 
     if GLOBAL_CACHE.Party.IsPartyDefeated():
@@ -2156,6 +2179,16 @@ def loot_run_drops():
 
     while True:
         if Agent.IsDead(Player.GetAgentID()):
+            return False
+
+        # The completion timeout below is only reached on polls with no loot,
+        # so a persistent unreachable item would otherwise loop forever.
+        if Utils.GetBaseTimestamp() - start_time > LOOT_PHASE_HARD_TIMEOUT_MS:
+            ConsoleLog(
+                BOT_NAME,
+                f"Loot phase hit the hard time limit with {len(get_loot_agent_ids())} eligible item(s) still nearby.",
+                Py4GW.Console.MessageType.Warning,
+            )
             return False
 
         loot_agent_ids = get_loot_agent_ids()
