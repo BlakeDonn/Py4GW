@@ -517,6 +517,11 @@ def _account_email() -> str:
     non-empty it is cached for the session (the email is stable per client). Used to
     demux the shared logs by account so a second client can't poison this client's
     crash-recovery watchdog.
+
+    NEVER cache the '<hwnd>@Py4GW' fallback identity: Player.GetAccountEmail() returns it
+    on a single transient char-ctx fault, and pinning it for the session would silently
+    route the position dump / state-log stamp / console acct to a name the watchdog
+    never matches — re-opening the blind-settle resume crash this exists to close.
     """
     global _account_email_cache
     if _account_email_cache:
@@ -525,9 +530,10 @@ def _account_email() -> str:
         email = str(Player.GetAccountEmail() or "").strip()
     except Exception:
         return ""
-    if email:
+    if email and not email.endswith("@Py4GW"):
         _account_email_cache = email
-    return _account_email_cache
+        return _account_email_cache
+    return ""
 
 
 def _account_slug(email: str) -> str:
