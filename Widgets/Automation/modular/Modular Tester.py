@@ -1,6 +1,7 @@
 """Run a single modular JSON recipe through the BT-native compiler."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -110,6 +111,15 @@ except Exception:
     _RunTelemetry = None
     _collect_snapshot = None
 
+# Victim-centered enemy snapshot at confirmed deaths (Track A). Guarded
+# separately so an older scripts checkout without it degrades to plain death
+# evts instead of disabling telemetry entirely.
+_collect_death_context = None
+try:
+    from ecto_bot.telemetry_collect import collect_death_context as _collect_death_context
+except Exception:
+    _collect_death_context = None
+
 # --- live per-area split timer (ADDITIVE; pure logic in scripts/ecto_bot) -----
 # SplitTimer accumulates time per dungeon level (map id -> friendly label) from a
 # per-frame area feed. Guarded so a missing package just no-ops the panel. The
@@ -179,7 +189,15 @@ def _telemetry_open(recipe: str) -> None:
             except Exception:
                 pass
 
-        _telemetry = _RunTelemetry(write_line=_write_line, clock=time.time)
+        try:
+            _telemetry = _RunTelemetry(
+                write_line=_write_line,
+                clock=time.time,
+                death_context=_collect_death_context,
+            )
+        except TypeError:
+            # older ecto_bot.telemetry without the death_context kwarg
+            _telemetry = _RunTelemetry(write_line=_write_line, clock=time.time)
     except Exception:
         _telemetry = None
         try:
@@ -1160,6 +1178,72 @@ def _spec_from_relative_path(relative_path: str) -> RecipeSpec:
     return RecipeSpec(kind=kind, key=key, title=title)
 
 
+def _emit_run_manifest(relative_path: str, start_step_index: int, loop: bool) -> None:
+    """One-line run manifest -> run_manifest.jsonl (Track A).
+
+    Records what configuration this run ACTUALLY started with: recipe version
+    sha1/mtime (step indices renumber on recipe edits), raw options block,
+    fork commit, account/char, loop + 1-based start step. The dashboard
+    auto-ingests any new *.jsonl as a service log. Never raises.
+    """
+    try:
+        record: dict = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "ms": int(time.time() * 1000),
+            "event": "manifest",
+            "run": _run_ts,
+            "recipe": str(relative_path),
+            "loop": bool(loop),
+            "start_step": int(start_step_index) + 1,   # 1-based, matches the UI
+        }
+        try:
+            record["account"] = str(Player.GetAccountEmail() or "")
+        except Exception:
+            pass
+        try:
+            record["char"] = str(Player.GetName() or "")
+        except Exception:
+            pass
+        try:
+            recipe_abs = os.path.join(modular_data_root(), relative_path)
+            with open(recipe_abs, "rb") as fh:
+                raw = fh.read()
+            record["recipe_sha1"] = hashlib.sha1(raw).hexdigest()[:12]
+            record["recipe_mtime"] = int(os.path.getmtime(recipe_abs))
+            obj = json.loads(raw.decode("utf-8"))
+            steps = obj.get("steps")
+            if isinstance(steps, list):
+                record["steps"] = len(steps)
+            options = obj.get("options")
+            if isinstance(options, dict):
+                record["options"] = options
+        except Exception:
+            pass
+        try:
+            fork_root = os.path.normpath(
+                os.path.join(os.path.dirname(__file__), "..", "..", "..")
+            )
+            with open(os.path.join(fork_root, ".git", "HEAD"), "r", encoding="utf-8") as fh:
+                head = fh.read().strip()
+            if head.startswith("ref:"):
+                ref = head.split(" ", 1)[1].strip()
+                record["fork_branch"] = ref.rsplit("/", 1)[-1]
+                with open(os.path.join(fork_root, ".git", *ref.split("/")), "r", encoding="utf-8") as fh:
+                    record["fork_head"] = fh.read().strip()[:8]
+            else:
+                record["fork_head"] = head[:8]
+        except Exception:
+            pass
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "run_manifest.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception:
+        pass
+
+
 def _start_recipe(relative_path: str, start_step_index: int, loop: bool) -> None:
     """Core start path used by both the UI button and the watchdog resume hook.
 
@@ -1197,6 +1281,7 @@ def _start_recipe(relative_path: str, start_step_index: int, loop: bool) -> None
         _state_log_open(relative_path)   # uses _run_ts
         _telemetry_open(relative_path)   # uses _run_ts
         _splits_open()
+        _emit_run_manifest(relative_path, start_step_index, loop)
         _last_recipe = relative_path
         _status = f"Started {relative_path} @ step {start_step_index + 1}."
     except Exception as exc:
