@@ -447,7 +447,10 @@ class Settings:
         ini_handler.write_key("ResurrectionScroll", "SkipIfResAvailable", str(bool(enabled)))
 
     RESURRECTION_SCROLL_DEFAULT_MIN_DEAD = 3
-    RESURRECTION_SCROLL_DEFAULT_MIN_INTERVAL_SECONDS = 180
+    # 0 = no use-spacing gate. The 180s lockout amplified Frostmaw wipe spirals:
+    # the party fought shorthanded through it (2026-06-11 run data). min_dead
+    # is the sole throttle now.
+    RESURRECTION_SCROLL_DEFAULT_MIN_INTERVAL_SECONDS = 0
 
     def get_account_resurrection_scroll_min_dead(self, account_email: str | None = None) -> int:
         ini_handler = self._get_account_settings_handler(account_email)
