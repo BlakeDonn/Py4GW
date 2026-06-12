@@ -967,10 +967,20 @@ class BTItems:
           UserDescription: Use this when you want to perform a bounded nearby loot pass.
           Notes: Stops when no items remain, bags are full, or the timeout expires.
         """
+        # One target+interact dispatch per item per window, NOT per tick: the
+        # pickup walk/animation runs multiple seconds, and re-sending every
+        # 500 ms tick floods the server with redundant action packets (a
+        # 12-drop loot phase exceeds 30 target+interact pairs - observed
+        # single-session disconnect right after such a phase, 2026-06-12)
+        # while re-targeting a despawning item agent (AvSelect crash class).
+        PICKUP_REINTERACT_MS = 2500.0
+
         state = {
             "started_at": 0.0,
             "last_item_agent_id": 0,
             "claimed_item_agent_id": 0,
+            "last_interact_item_id": 0,
+            "last_interact_at": 0.0,
         }
 
         def _loot_items() -> BehaviorTree.NodeState:
@@ -1016,8 +1026,15 @@ class BTItems:
                 return BehaviorTree.NodeState.SUCCESS
 
             state["last_item_agent_id"] = item_agent_id
-            Player.ChangeTarget(item_agent_id)
-            Player.Interact(item_agent_id, False)
+            now_monotonic = time.monotonic()
+            if (
+                item_agent_id != state["last_interact_item_id"]
+                or (now_monotonic - state["last_interact_at"]) * 1000.0 >= PICKUP_REINTERACT_MS
+            ):
+                state["last_interact_item_id"] = item_agent_id
+                state["last_interact_at"] = now_monotonic
+                Player.ChangeTarget(item_agent_id)
+                Player.Interact(item_agent_id, False)
             if not Agent.IsValid(item_agent_id) and state["claimed_item_agent_id"]:
                 clear_loot_lock(state["claimed_item_agent_id"])
                 state["claimed_item_agent_id"] = 0
