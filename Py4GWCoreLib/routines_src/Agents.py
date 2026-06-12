@@ -186,10 +186,18 @@ class Agents:
         Returns: List of enemy agent IDs
         """
         from ..GlobalCache import GLOBAL_CACHE
+        from ..enums_src.GameData_enums import Allegiance
         enemy_array = AgentArray.GetEnemyArray()
         enemy_array = AgentArray.Filter.ByCondition(enemy_array, lambda agent_id: Utils.Distance((x,y), Agent.GetXY(agent_id)) <= max_distance)
         enemy_array = AgentArray.Filter.ByCondition(enemy_array, lambda agent_id: Agent.IsAlive(agent_id))
         enemy_array = AgentArray.Filter.ByCondition(enemy_array, lambda agent_id: Player.GetAgentID() != agent_id)
+        # Allegiance gate (fork patch 2026-06-11; community fix from the
+        # ManagerFindAgent crash thread): the raw enemy array can carry agents
+        # whose allegiance is stale/shuffled (dying agents mid-despawn, summoned
+        # NPCs like Ebon Vanguard Assassins). Casting at them is the "invalid
+        # spell target" -> AvSelect assert feeder. GetAllegiance returns
+        # (0, "Unknown") for a despawned id, so this also drops vanished agents.
+        enemy_array = AgentArray.Filter.ByCondition(enemy_array, lambda agent_id: Agent.GetAllegiance(agent_id)[0] == Allegiance.Enemy)
         if aggressive_only:
             enemy_array = AgentArray.Filter.ByCondition(enemy_array, lambda agent_id: Agent.IsAggressive(agent_id))
         return enemy_array
