@@ -30,14 +30,21 @@ if TYPE_CHECKING:
 MAX_SKILLS = 8
 custom_skill_data_handler = CustomSkillClass()
 
-# TEMP load marker (2026-06-18, pull-revertible): proves THIS edited combat.py loaded on a
-# fresh GW inject. Fires once at import. If you do NOT see this line at startup, the reinject
-# never happened (a Modular Tester restart / "Reload Widgets" does NOT reload this cached module).
-try:
-    from Py4GWCoreLib.py4gwcorelib_src.Console import ConsoleLog as _calldbg_load_log
-    _calldbg_load_log("CALLDBG", "=== combat.py instrumentation v2 LOADED ===")
-except Exception:
-    pass
+# TEMP calltarget diagnostics (2026-06-18, pull-revertible): write to a DEDICATED FILE so
+# capture never depends on the modular console tee or import timing.
+_CT_DEBUG_PATH = r"C:\Users\17274\code\py4gw\fresh\Logs\calltarget_debug.log"
+def _ct_write(line: str) -> None:
+    try:
+        import Py4GW as _p4
+        tick = int(_p4.Game.get_tick_count64())
+    except Exception:
+        tick = 0
+    try:
+        with open(_CT_DEBUG_PATH, "a", encoding="utf-8") as _f:
+            _f.write(f"{tick} {line}\n")
+    except Exception:
+        pass
+_ct_write("=== combat.py instrumentation v3 LOADED (import) ===")
 
 class SkillbarDataLike(Protocol):
     @property
@@ -540,18 +547,16 @@ class CombatClass:
         return target_allegiance == "Enemy" and not self._is_blacklisted_enemy_target(target_id)
 
     def _dbg(self, tag: str, msg: str) -> None:
-        # TEMP call-target diagnostics (2026-06-18, pull-revertible; remove after diagnosing).
-        # Always-on: the headless BottingTree build never runs Settings.load_settings,
-        # so PrintDebug stays default False -> can't gate on it. Log-on-change per tag.
+        # TEMP call-target diagnostics (2026-06-18, pull-revertible). Writes to the dedicated
+        # file via _ct_write (no console tee dependency). Log-on-change per tag.
         try:
-            from Py4GWCoreLib.py4gwcorelib_src.Console import ConsoleLog
             cache = getattr(self, "_calldbg_cache", None)
             if cache is None:
                 cache = {}
                 self._calldbg_cache = cache
             if cache.get(tag) != msg:
                 cache[tag] = msg
-                ConsoleLog("CALLDBG", f"{tag} | {msg}")
+                _ct_write(f"{tag} | {msg}")
         except Exception:
             pass
 

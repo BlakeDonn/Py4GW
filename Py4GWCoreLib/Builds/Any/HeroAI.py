@@ -146,6 +146,18 @@ class HeroAI_Build(BuildMgr):
 
     def _run_contract(self, cached_data, is_in_combat: bool):
         contract_build = self.EnsureBuildContract(cached_data)
+        # TEMP calltarget diag (2026-06-18, pull-revertible): ground-truth which combat path the
+        # player's slot takes (generic HeroAI has the auto-call; custom builds bypass it).
+        try:
+            _bn = "self(generic)" if contract_build is self else type(contract_build).__name__
+            _sig = (_bn, bool(is_in_combat), bool(Agent.IsAlive(Player.GetAgentID())))
+            if getattr(self, "_ct_runcontract_last", None) != _sig:
+                self._ct_runcontract_last = _sig
+                import Py4GW as _p4
+                with open(r"C:\Users\17274\code\py4gw\fresh\Logs\calltarget_debug.log", "a", encoding="utf-8") as _f:
+                    _f.write(f"{int(_p4.Game.get_tick_count64())} RUNCONTRACT path={_bn} in_combat={is_in_combat} player_alive={_sig[2]} target={Player.GetTargetID()}\n")
+        except Exception:
+            pass
         if contract_build is None:
             self.SetTickFailure()
             yield from Routines.Yield.wait(250)
