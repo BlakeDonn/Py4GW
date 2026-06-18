@@ -30,6 +30,15 @@ if TYPE_CHECKING:
 MAX_SKILLS = 8
 custom_skill_data_handler = CustomSkillClass()
 
+# TEMP load marker (2026-06-18, pull-revertible): proves THIS edited combat.py loaded on a
+# fresh GW inject. Fires once at import. If you do NOT see this line at startup, the reinject
+# never happened (a Modular Tester restart / "Reload Widgets" does NOT reload this cached module).
+try:
+    from Py4GWCoreLib.py4gwcorelib_src.Console import ConsoleLog as _calldbg_load_log
+    _calldbg_load_log("CALLDBG", "=== combat.py instrumentation v2 LOADED ===")
+except Exception:
+    pass
+
 class SkillbarDataLike(Protocol):
     @property
     def recharge(self) -> int: ...
@@ -530,11 +539,33 @@ class CombatClass:
         _, target_allegiance = Agent.GetAllegiance(target_id)
         return target_allegiance == "Enemy" and not self._is_blacklisted_enemy_target(target_id)
 
+    def _dbg(self, tag: str, msg: str) -> None:
+        # TEMP call-target diagnostics (2026-06-18, pull-revertible; remove after diagnosing).
+        # Always-on: the headless BottingTree build never runs Settings.load_settings,
+        # so PrintDebug stays default False -> can't gate on it. Log-on-change per tag.
+        try:
+            from Py4GWCoreLib.py4gwcorelib_src.Console import ConsoleLog
+            cache = getattr(self, "_calldbg_cache", None)
+            if cache is None:
+                cache = {}
+                self._calldbg_cache = cache
+            if cache.get(tag) != msg:
+                cache[tag] = msg
+                ConsoleLog("CALLDBG", f"{tag} | {msg}")
+        except Exception:
+            pass
+
     def _maybe_call_leader_selected_target(self, cached_data: CacheData | None) -> None:
         if cached_data is None:
             return
 
+        from Py4GWCoreLib import Party
+        if self.auto_call_target_called and self.auto_call_target_id:
+            _pt = Party.GetPartyTarget()
+            self._dbg("CHECK", f"believe_called={self.auto_call_target_id} game_party_called={_pt} match={_pt == self.auto_call_target_id}")
+
         selected_target_id = int(Player.GetTargetID() or 0)
+        self._dbg("SEL", f"tid={selected_target_id} valid={self._is_valid_call_target(selected_target_id)} leader={Player.GetAgentID() == GLOBAL_CACHE.Party.GetPartyLeaderID()} autocall={Settings().AutoCallTargets}")
         if not self._is_valid_call_target(selected_target_id):
             return
 
@@ -557,6 +588,7 @@ class CombatClass:
         source: str = "auto",
     ) -> None:
         if cached_data is None or not Settings().AutoCallTargets:
+            self._dbg("BAIL", f"cached_data={cached_data is not None} autocall={Settings().AutoCallTargets}")
             self._clear_auto_call_target_state()
             return
 
@@ -566,6 +598,7 @@ class CombatClass:
             or not Agent.IsAlive(Player.GetAgentID())
             or not Routines.Checks.Map.MapValid()
         ):
+            self._dbg("BAIL2", f"leader={is_local_party_leader} alive={Agent.IsAlive(Player.GetAgentID())} mapvalid={Routines.Checks.Map.MapValid()}")
             self._clear_auto_call_target_state()
             return
 
@@ -593,9 +626,12 @@ class CombatClass:
         from Py4GWCoreLib import Party
         if Party.GetPartyTarget() == target_id:
             self.auto_call_target_called = True
+            self._dbg("ALREADY", f"tid={target_id} already party-called")
             return
 
-        if CallTarget(target_id, interact=False):
+        _issued = CallTarget(target_id, interact=False)
+        self._dbg("ISSUE", f"tid={target_id} src={source} call_target_returned={_issued} party_called_now={Party.GetPartyTarget()}")
+        if _issued:
             self.auto_call_target_called = True
 
     def _spike_lock_enabled(self, skill: SkillData) -> bool:

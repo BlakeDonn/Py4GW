@@ -1,11 +1,20 @@
 {
   "language": "en",
   "names": {
+    "enc:\\\\x0BAA\\\\x010A\\\\x3D70\\\\x8985\\\\xFE38\\\\x4A20\\\\x0001": [
+      "Pet - Elder White Tiger"
+    ],
     "enc:\\\\x0BAA\\\\x010A\\\\x3D75\\\\xEF56\\\\x9125\\\\x06D8\\\\x0001": [
       "Pet - Elder Crane"
     ],
     "enc:\\\\x0BAA\\\\x010A\\\\x3D84\\\\xF666\\\\xF223\\\\x2E39\\\\x0001": [
       "Pet - Elder Reef Lurker"
+    ],
+    "enc:\\\\x0BAA\\\\x010A\\\\x3D85\\\\xC911\\\\xEADF\\\\x67DC\\\\x0001": [
+      "Pet - Elder Reef Lurker"
+    ],
+    "enc:\\\\x0BAA\\\\x010A\\\\x4045\\\\xC5F3\\\\xD79D\\\\x731F\\\\x0001": [
+      "Pet - Tiger"
     ],
     "enc:\\\\x0BAA\\\\x010A\\\\x8101\\\\x45DA\\\\x830A\\\\xC1B2\\\\x2D6D\\\\x0001": [
       "Pet - Elder Hyena"
@@ -139,8 +148,14 @@
     "enc:\\\\x0F8F\\\\x9E4D\\\\xD31E\\\\x10F3": [
       "Spirit of Greater Conflagration"
     ],
+    "enc:\\\\x0F91\\\\x8757\\\\x1653": [
+      "Spirit of Symbiosis"
+    ],
     "enc:\\\\x0F92\\\\xD03B\\\\x864A\\\\x4901": [
       "Spirit of Primal Echoes"
+    ],
+    "enc:\\\\x0F93\\\\xCDC5\\\\x28A3": [
+      "Spirit of Predatory Season"
     ],
     "enc:\\\\x0F94\\\\xA43E\\\\xD09D\\\\x1C53": [
       "Spirit of Frozen Soil"
@@ -412,6 +427,9 @@
     "enc:\\\\x13A7\\\\x8239\\\\xABCE\\\\x0D26": [
       "Mountain Troll"
     ],
+    "enc:\\\\x13D2\\\\xC00C\\\\xEB57\\\\x223A": [
+      "Enslaved Ettin"
+    ],
     "enc:\\\\x13FA\\\\xC3B1\\\\xAC60\\\\x320F": [
       "Jonar Stonebender"
     ],
@@ -463,11 +481,17 @@
     "enc:\\\\x143D\\\\xCEC8\\\\xED5C\\\\x1280": [
       "Fist of the Titans"
     ],
+    "enc:\\\\x1444\\\\x8C6C\\\\x6216": [
+      "Armageddon Lord"
+    ],
     "enc:\\\\x1477\\\\x9D41\\\\xCA16\\\\x3F5D": [
       "Hellhound"
     ],
     "enc:\\\\x1479\\\\xACFC\\\\xCEEC\\\\x3792": [
       "Wraith"
+    ],
+    "enc:\\\\x147A\\\\x83B4\\\\xB0D5\\\\x2B4E": [
+      "Portal Wraith"
     ],
     "enc:\\\\x147B\\\\xCA30\\\\x9235\\\\x4A04": [
       "Temporal Vortex"
@@ -799,8 +823,20 @@
     "enc:\\\\x3D84\\\\xF666\\\\xF223\\\\x2E39": [
       "Elder Reef Lurker"
     ],
+    "enc:\\\\x3DAE\\\\xAA6A\\\\x1368": [
+      "Canthan Peasant"
+    ],
+    "enc:\\\\x3DB5\\\\xC567\\\\x96A7\\\\x1470": [
+      "Canthan Peasant"
+    ],
     "enc:\\\\x3E2E\\\\x825A\\\\x81DF\\\\x63EE": [
       "Am Fah Assassin"
+    ],
+    "enc:\\\\x3E2F\\\\x82DC\\\\xC4ED\\\\x384E": [
+      "Lou, of the Knives"
+    ],
+    "enc:\\\\x3E31\\\\xAC32\\\\xFD71\\\\x0962": [
+      "Chan the Dragon's Blood"
     ],
     "enc:\\\\x3E36\\\\xC499\\\\x82B8\\\\x6B41": [
       "Cho, Spirit Empath"
@@ -814,8 +850,29 @@
     "enc:\\\\x3E39\\\\xD6A2\\\\x8960\\\\x4990": [
       "Am Fah Marksman"
     ],
+    "enc:\\\\x3E5D\\\\xE113\\\\xBB09\\\\x57EF": [
+      "Kurzick Juggernaut"
+    ],
+    "enc:\\\\x3E6B\\\\xABB7\\\\xFD62\\\\x50BE": [
+      "Kurzick Mesmer"
+    ],
+    "enc:\\\\x3E6C\\\\xF9E1\\\\xB3DB\\\\x58DF": [
+      "Kurzick Necromancer"
+    ],
+    "enc:\\\\x3E6D\\\\x9A38\\\\xBC90\\\\x2B98": [
+      "Kurzick Elementalist"
+    ],
+    "enc:\\\\x3E6E\\\\xD340\\\\xCAD4\\\\x2778": [
+      "Kurzick Monk"
+    ],
     "enc:\\\\x3E6F\\\\xADD9\\\\x618F": [
       "Kurzick Warrior"
+    ],
+    "enc:\\\\x3E70\\\\xA78C\\\\xE656\\\\x7083": [
+      "Kurzick Ranger"
+    ],
+    "enc:\\\\x3EB3\\\\xC8E9\\\\x9B5E\\\\x2BFA": [
+      "Kurzick Ritualist"
     ],
     "enc:\\\\x3F25\\\\x8B58\\\\xD13B\\\\x0EFA": [
       "Bone Horror"
@@ -831,6 +888,9 @@
     ],
     "enc:\\\\x3F31\\\\xC710\\\\xB79E\\\\x194B": [
       "Milodestus the Wrangler"
+    ],
+    "enc:\\\\x3F3B\\\\xF139\\\\x894C\\\\x7DEC": [
+      "Luxon Mesmer"
     ],
     "enc:\\\\x3F3C\\\\xC777\\\\xB4B1\\\\x0EC8": [
       "Luxon Necromancer"
@@ -883,6 +943,9 @@
     "enc:\\\\x3F9F\\\\x9805\\\\x72A9": [
       "Bezzr Wingstorm"
     ],
+    "enc:\\\\x3FA4\\\\xF198\\\\x53E7": [
+      "Chkkr Thousand Tail"
+    ],
     "enc:\\\\x3FA5\\\\xBE89\\\\xD231\\\\x6443": [
       "Chkkr Brightclaw"
     ],
@@ -894,6 +957,9 @@
     ],
     "enc:\\\\x3FA8\\\\x86A6\\\\x1EDC": [
       "Mantis Mender"
+    ],
+    "enc:\\\\x3FA9\\\\x8FED\\\\xE3E1\\\\x41D9": [
+      "Konrru, Tainted Stone"
     ],
     "enc:\\\\x3FAB\\\\xE4CF\\\\xE717\\\\x5207": [
       "Dredge Gutter"
@@ -934,6 +1000,18 @@
     "enc:\\\\x3FB8\\\\xAC43\\\\x98C9\\\\x10E2": [
       "Dragon Moss"
     ],
+    "enc:\\\\x3FC1\\\\xB5E1\\\\xC62A\\\\x6117": [
+      "Stone Rain"
+    ],
+    "enc:\\\\x3FC3\\\\x85B0\\\\x9345\\\\x742B": [
+      "Stone Reaper"
+    ],
+    "enc:\\\\x3FC8\\\\xC169\\\\x0DFE": [
+      "Falaharn Mistwarden"
+    ],
+    "enc:\\\\x3FCB\\\\x8609\\\\x85DE\\\\x7182": [
+      "Arbor Earthcall"
+    ],
     "enc:\\\\x3FD0\\\\xCD86\\\\xB276\\\\x5DB7": [
       "Warden of the Spirit"
     ],
@@ -954,6 +1032,9 @@
     ],
     "enc:\\\\x3FD6\\\\xCD1F\\\\xF38E\\\\x78D7": [
       "Warden of the Branch"
+    ],
+    "enc:\\\\x3FD7\\\\xCE28\\\\x8238\\\\x684D": [
+      "Warden of Winds"
     ],
     "enc:\\\\x3FD8\\\\xE754\\\\xAA27\\\\x764A": [
       "Warden of the Leaf"
@@ -988,11 +1069,35 @@
     "enc:\\\\x3FE2\\\\xA646\\\\xF235\\\\x35F9": [
       "Sickened Guard"
     ],
+    "enc:\\\\x3FE3\\\\xBBAB\\\\xCA7C\\\\x145F": [
+      "Sickened Guard"
+    ],
     "enc:\\\\x3FE4\\\\xB19D\\\\xBAD4\\\\x69D6": [
       "Sickened Guard"
     ],
     "enc:\\\\x3FE5\\\\xC816\\\\x9C47\\\\x5845": [
       "Sickened Guard"
+    ],
+    "enc:\\\\x3FE6\\\\xF32D\\\\x1EC4": [
+      "Canthan Peasant"
+    ],
+    "enc:\\\\x3FE8\\\\xC75F\\\\xB3D0\\\\x3735": [
+      "Canthan Peasant"
+    ],
+    "enc:\\\\x3FE9\\\\xF748\\\\xD4D5\\\\x348E": [
+      "Canthan Peasant"
+    ],
+    "enc:\\\\x3FEA\\\\xBB0F\\\\xE680\\\\x4634": [
+      "Canthan Peasant"
+    ],
+    "enc:\\\\x3FEB\\\\x8C66\\\\xC710\\\\x617F": [
+      "Canthan Peasant"
+    ],
+    "enc:\\\\x3FEC\\\\xD3F1\\\\x9F6E\\\\x5016": [
+      "Canthan Peasant"
+    ],
+    "enc:\\\\x3FED\\\\xA849\\\\xEE9A\\\\x2DFB": [
+      "Canthan Peasant"
     ],
     "enc:\\\\x3FEE\\\\xC6FA\\\\x944B\\\\x6E6D": [
       "Sickened Peasant"
@@ -1009,7 +1114,19 @@
     "enc:\\\\x3FF2\\\\xC987\\\\x8579\\\\x1F01": [
       "Afflicted Assassin"
     ],
+    "enc:\\\\x3FF3\\\\xE976\\\\x3A0B": [
+      "Afflicted Assassin"
+    ],
+    "enc:\\\\x3FF4\\\\xA1FA\\\\xC66C\\\\x5A79": [
+      "Afflicted Assassin"
+    ],
+    "enc:\\\\x3FF6\\\\xF7E6\\\\xE065\\\\x0E27": [
+      "Afflicted Assassin"
+    ],
     "enc:\\\\x3FF7\\\\xC4D2\\\\x8A06\\\\x1469": [
+      "Afflicted Assassin"
+    ],
+    "enc:\\\\x3FF8\\\\xC68A\\\\xCA6E\\\\x460C": [
       "Afflicted Assassin"
     ],
     "enc:\\\\x3FFA\\\\xCAF1\\\\x7F7A": [
@@ -1021,13 +1138,43 @@
     "enc:\\\\x3FFE\\\\x9A9E\\\\x9000\\\\x541F": [
       "Afflicted Horror"
     ],
+    "enc:\\\\x4008\\\\xF21B\\\\xBAED\\\\x42F6": [
+      "The Afflicted Li Yun"
+    ],
+    "enc:\\\\x4009\\\\x900E\\\\x3233": [
+      "The Afflicted Thu"
+    ],
+    "enc:\\\\x400A\\\\xEE82\\\\x0730": [
+      "The Afflicted Kam"
+    ],
+    "enc:\\\\x400B\\\\xCAA4\\\\xB795\\\\x7EF1": [
+      "The Afflicted Miju"
+    ],
+    "enc:\\\\x400C\\\\x9A09\\\\xFD70\\\\x02A5": [
+      "The Afflicted Ako"
+    ],
+    "enc:\\\\x400D\\\\xE18F\\\\x948B\\\\x4F86": [
+      "The Afflicted Huan"
+    ],
+    "enc:\\\\x400E\\\\xC609\\\\x8527\\\\x1B81": [
+      "The Afflicted Hakaru"
+    ],
     "enc:\\\\x400F\\\\xB65F\\\\xE1E6\\\\x7621": [
       "Afflicted Bull"
     ],
     "enc:\\\\x4010\\\\xA842\\\\xB552\\\\x57F2": [
       "Afflicted Mesmer"
     ],
+    "enc:\\\\x4012\\\\xCD9D\\\\xE06D\\\\x3161": [
+      "Afflicted Mesmer"
+    ],
+    "enc:\\\\x4014\\\\xE5BA\\\\xC201\\\\x2F46": [
+      "Afflicted Mesmer"
+    ],
     "enc:\\\\x4015\\\\xD003\\\\xB549\\\\x26CA": [
+      "Afflicted Mesmer"
+    ],
+    "enc:\\\\x4016\\\\x988F\\\\x05DE": [
       "Afflicted Mesmer"
     ],
     "enc:\\\\x4017\\\\xB59A\\\\xB1CB\\\\x739A": [
@@ -1036,13 +1183,31 @@
     "enc:\\\\x4018\\\\xFEC4\\\\x8105\\\\x54CA": [
       "Afflicted Necromancer"
     ],
+    "enc:\\\\x4019\\\\x8E49\\\\x8752\\\\x33B3": [
+      "Afflicted Necromancer"
+    ],
+    "enc:\\\\x401B\\\\xE668\\\\xC286\\\\x1FE3": [
+      "Afflicted Necromancer"
+    ],
     "enc:\\\\x401C\\\\xB37E\\\\xA066\\\\x51A3": [
+      "Afflicted Necromancer"
+    ],
+    "enc:\\\\x401D\\\\xAEFA\\\\xD747\\\\x57D4": [
       "Afflicted Necromancer"
     ],
     "enc:\\\\x401E\\\\x8B4E\\\\xE7F8\\\\x3BA6": [
       "Afflicted Elementalist"
     ],
+    "enc:\\\\x4020\\\\xE2C2\\\\xCC74\\\\x17A9": [
+      "Afflicted Elementalist"
+    ],
+    "enc:\\\\x4022\\\\xF900\\\\x9C15\\\\x4CE9": [
+      "Afflicted Elementalist"
+    ],
     "enc:\\\\x4023\\\\xEA3F\\\\x3577": [
+      "Afflicted Elementalist"
+    ],
+    "enc:\\\\x4024\\\\xA812\\\\xB161\\\\x77B0": [
       "Afflicted Elementalist"
     ],
     "enc:\\\\x4025\\\\xE9BE\\\\xE970\\\\x3F37": [
@@ -1051,7 +1216,16 @@
     "enc:\\\\x4026\\\\xA2A1\\\\xAA7E\\\\x7CD0": [
       "Afflicted Monk"
     ],
+    "enc:\\\\x4027\\\\x9375\\\\x8F08\\\\x64E8": [
+      "Afflicted Monk"
+    ],
+    "enc:\\\\x4029\\\\xBFED\\\\xF0DA\\\\x7B83": [
+      "Afflicted Monk"
+    ],
     "enc:\\\\x402A\\\\xEE6D\\\\xF56C\\\\x0998": [
+      "Afflicted Monk"
+    ],
+    "enc:\\\\x402B\\\\xA20B\\\\xE772\\\\x4664": [
       "Afflicted Monk"
     ],
     "enc:\\\\x402C\\\\x8302\\\\xF3BE\\\\x5BFE": [
@@ -1060,13 +1234,31 @@
     "enc:\\\\x402D\\\\x86AD\\\\xADED\\\\x6AD6": [
       "Afflicted Warrior"
     ],
+    "enc:\\\\x402E\\\\xA782\\\\x8B88\\\\x2CB8": [
+      "Afflicted Warrior"
+    ],
+    "enc:\\\\x4030\\\\x8AC3\\\\xCD45\\\\x48A2": [
+      "Afflicted Warrior"
+    ],
     "enc:\\\\x4031\\\\xEC2B\\\\x8C5D\\\\x478F": [
+      "Afflicted Warrior"
+    ],
+    "enc:\\\\x4032\\\\xE1B0\\\\xE7B6\\\\x3D75": [
       "Afflicted Warrior"
     ],
     "enc:\\\\x4033\\\\x8F3D\\\\x90F0\\\\x0281": [
       "Afflicted Ranger"
     ],
+    "enc:\\\\x4035\\\\xFCB2\\\\x83E6\\\\x708D": [
+      "Afflicted Ranger"
+    ],
+    "enc:\\\\x4037\\\\xA8BE\\\\xF268\\\\x0902": [
+      "Afflicted Ranger"
+    ],
     "enc:\\\\x4038\\\\xB22D\\\\x6491": [
+      "Afflicted Ranger"
+    ],
+    "enc:\\\\x4039\\\\x9FF1\\\\x926F\\\\x7865": [
       "Afflicted Ranger"
     ],
     "enc:\\\\x403A\\\\xF8E3\\\\x4E00": [
@@ -1078,7 +1270,16 @@
     "enc:\\\\x403C\\\\xB21F\\\\xED9B\\\\x4752": [
       "Afflicted Ritualist"
     ],
+    "enc:\\\\x403D\\\\xA0AA\\\\xE277\\\\x1B5B": [
+      "Afflicted Ritualist"
+    ],
+    "enc:\\\\x403F\\\\xBF77\\\\xCEF1\\\\x58DA": [
+      "Afflicted Ritualist"
+    ],
     "enc:\\\\x4040\\\\xEB81\\\\xC856\\\\x76D5": [
+      "Afflicted Ritualist"
+    ],
+    "enc:\\\\x4041\\\\xCF83\\\\xA14D\\\\x6F41": [
       "Afflicted Ritualist"
     ],
     "enc:\\\\x4043\\\\xC3AB\\\\xF8A9\\\\x0CC3": [
@@ -1255,6 +1456,9 @@
     "enc:\\\\x4091\\\\x8C29\\\\x4A2B": [
       "Reef Lurker"
     ],
+    "enc:\\\\x4092\\\\xA5BD\\\\x9081\\\\x5CAB": [
+      "KaySey Stormray"
+    ],
     "enc:\\\\x4094\\\\xCEC0\\\\xF419\\\\x7244": [
       "Whispering Ritual Lord"
     ],
@@ -1290,6 +1494,9 @@
     ],
     "enc:\\\\x40AD\\\\xA29A\\\\xB849\\\\x7CDC": [
       "Kraken Spawn"
+    ],
+    "enc:\\\\x40AE\\\\xD650\\\\xF2B7\\\\x3E2E": [
+      "Zhu Hanuku"
     ],
     "enc:\\\\x40B0\\\\xCD35\\\\xC22E\\\\x415F": [
       "Saltspray Dragon"
@@ -1336,6 +1543,15 @@
     "enc:\\\\x40CB\\\\xCF18\\\\xB1B8\\\\x5905": [
       "Jade Torn Kirin"
     ],
+    "enc:\\\\x40CD\\\\xBC94\\\\xFBDA\\\\x74B4": [
+      "Ssaresh Rattler"
+    ],
+    "enc:\\\\x40CF\\\\xFC2F\\\\x8C02\\\\x267B": [
+      "Sessk, Woe Spreader"
+    ],
+    "enc:\\\\x40D0\\\\xF25B\\\\x9949\\\\x2CA7": [
+      "Sarss, Stormscale"
+    ],
     "enc:\\\\x40D2\\\\xA678\\\\xC841\\\\x5E62": [
       "Sskai, Dragon's Birth"
     ],
@@ -1351,17 +1567,83 @@
     "enc:\\\\x40D8\\\\x946E\\\\xD769\\\\x5B43": [
       "Island Guardian"
     ],
+    "enc:\\\\x40D9\\\\x8578\\\\x9D88\\\\x02AE": [
+      "Kappa"
+    ],
     "enc:\\\\x40DA\\\\xA5DA\\\\x9D83\\\\x3F1E": [
       "Shiro'ken Assassin"
+    ],
+    "enc:\\\\x40DC\\\\xC182\\\\x8500\\\\x43D8": [
+      "Defiant Ancient Sseer"
     ],
     "enc:\\\\x40E8\\\\xD397\\\\xE2E7\\\\x2EBE": [
       "Ritualist's Construct"
     ],
+    "enc:\\\\x40EC\\\\xA6A8\\\\x8241\\\\x6707": [
+      "Silent Ancient Onata"
+    ],
+    "enc:\\\\x40EE\\\\xE09B\\\\xB318\\\\x6F61": [
+      "Arcane Ancient Phi"
+    ],
+    "enc:\\\\x40F0\\\\xE569\\\\xA288\\\\x3CB6": [
+      "Doomed Ancient Kkraz"
+    ],
+    "enc:\\\\x40F2\\\\xF66E\\\\xC042\\\\x7045": [
+      "Star Ancient Koosun"
+    ],
+    "enc:\\\\x40F4\\\\xC21E\\\\xAC68\\\\x3E42": [
+      "Untouched Ancient Ky"
+    ],
+    "enc:\\\\x40F5\\\\xA971\\\\xA7CF\\\\x31F4": [
+      "Shiro'ken Mesmer"
+    ],
+    "enc:\\\\x40F6\\\\xBD35\\\\xC1EB\\\\x0600": [
+      "Shiro'ken Necromancer"
+    ],
+    "enc:\\\\x40F7\\\\xAA36\\\\xA9D1\\\\x0AE0": [
+      "Shiro'ken Elementalist"
+    ],
+    "enc:\\\\x40F8\\\\xC5A4\\\\xD567\\\\x7442": [
+      "Shiro'ken Monk"
+    ],
+    "enc:\\\\x40F9\\\\xEB63\\\\xA41C\\\\x1F53": [
+      "Shiro'ken Warrior"
+    ],
     "enc:\\\\x40FA\\\\xF2FC\\\\xC345\\\\x65DE": [
       "Shiro'ken Ranger"
     ],
+    "enc:\\\\x40FB\\\\x8A94\\\\xE0B6\\\\x5ADE": [
+      "Bound Assassin"
+    ],
+    "enc:\\\\x4101\\\\xA65E\\\\xC589\\\\x4561": [
+      "Bound Ranger"
+    ],
+    "enc:\\\\x4103\\\\xBFA0\\\\x93F6\\\\x7680": [
+      "Shiro'ken Ritualist"
+    ],
+    "enc:\\\\x410A\\\\xF4F9\\\\x9F57\\\\x1F5F": [
+      "Spirit of The Mists"
+    ],
+    "enc:\\\\x410B\\\\xCCF6\\\\x91C5\\\\x546D": [
+      "Spirit of The Mists"
+    ],
+    "enc:\\\\x410C\\\\xB568\\\\x9E77\\\\x37A2": [
+      "Spirit of The Mists"
+    ],
+    "enc:\\\\x410D\\\\xEB0D\\\\xA6CB\\\\x0A57": [
+      "Spirit of The Mists"
+    ],
+    "enc:\\\\x410F\\\\xF757\\\\xFB70\\\\x6262": [
+      "Kenshi Steelhand"
+    ],
+    "enc:\\\\x4112\\\\xEDA0\\\\xC52F\\\\x4F2D": [
+      "Lian, Dragon's Petal"
+    ],
     "enc:\\\\x4115\\\\xB9CE\\\\xFFBA\\\\x7C6A": [
       "Royen Beastkeeper"
+    ],
+    "enc:\\\\x4116\\\\xCD2F\\\\xEDE0\\\\x0EA7": [
+      "Orosen, Tranquil Acolyte"
     ],
     "enc:\\\\x4117\\\\xEE96\\\\xC30C\\\\x0EF8": [
       "Jade Brotherhood Mesmer"
@@ -1375,11 +1657,32 @@
     "enc:\\\\x411A\\\\xB6A3\\\\xAABC\\\\x78D6": [
       "Jade Brotherhood Ritualist"
     ],
+    "enc:\\\\x4138\\\\x916A\\\\x914B\\\\x4FB7": [
+      "Vermin"
+    ],
+    "enc:\\\\x413A\\\\xB06E\\\\x4A27": [
+      "Mantid Drone"
+    ],
+    "enc:\\\\x413B\\\\x9937\\\\xED9F\\\\x69FD": [
+      "Mantid Monitor"
+    ],
     "enc:\\\\x4145\\\\xE318\\\\xB930\\\\x0158": [
       "Temple Guardian"
     ],
+    "enc:\\\\x4146\\\\xE8F5\\\\xB25A\\\\x73E8": [
+      "Star Blade"
+    ],
+    "enc:\\\\x4147\\\\x9939\\\\xF69E\\\\x19B9": [
+      "Star Sentinel"
+    ],
+    "enc:\\\\x4148\\\\x8257\\\\xEDB6\\\\x093F": [
+      "Star Light"
+    ],
     "enc:\\\\x4149\\\\xD0CC\\\\xF1B6\\\\x6021": [
       "Kappa"
+    ],
+    "enc:\\\\x4154\\\\x9143\\\\x4CDC": [
+      "Flesh Golem"
     ],
     "enc:\\\\x4155\\\\x84CC\\\\x8A6B\\\\x29F9": [
       "Vampiric Horror"
@@ -1450,6 +1753,9 @@
     "enc:\\\\x42CC\\\\xC76F\\\\xEA48\\\\x06EB": [
       "Warden of Saprophytes"
     ],
+    "enc:\\\\x444F\\\\xE34C\\\\xA25B\\\\x7274": [
+      "Afflicted Creature"
+    ],
     "enc:\\\\x450F\\\\xBAF9\\\\x8AD4\\\\x75A9": [
       "Gull Hookbeak"
     ],
@@ -1489,6 +1795,9 @@
     "enc:\\\\x4B30\\\\x8C3C\\\\xB1D2\\\\x4809": [
       "Sickened Guardsman Tahnjo"
     ],
+    "enc:\\\\x4B71\\\\xCDDD\\\\xE5CC\\\\x3DA8": [
+      "Diseased Soldier"
+    ],
     "enc:\\\\x4B72\\\\xE2E8\\\\xC85E\\\\x23A1": [
       "Diseased Minister"
     ],
@@ -1497,6 +1806,87 @@
     ],
     "enc:\\\\x4BB5\\\\xF75E\\\\xB370\\\\x2153": [
       "Afflicted Farmer Xeng Jo"
+    ],
+    "enc:\\\\x4BE4\\\\x8B53\\\\xC293\\\\x148E": [
+      "Sickened Monk"
+    ],
+    "enc:\\\\x4BE5\\\\xF7F0\\\\xD38F\\\\x0C15": [
+      "Sickened Monk"
+    ],
+    "enc:\\\\x4CAF\\\\xEAF6\\\\xC670\\\\x42B4": [
+      "Kaijun Don"
+    ],
+    "enc:\\\\x4CB0\\\\x8D37\\\\x885D\\\\x54CF": [
+      "Kuonghsang"
+    ],
+    "enc:\\\\x4CB1\\\\xB646\\\\xEB34\\\\x3AD2": [
+      "Hai Jii"
+    ],
+    "enc:\\\\x4CB2\\\\xD4FC\\\\xF259\\\\x1C09": [
+      "Tahmu"
+    ],
+    "enc:\\\\x4CB3\\\\x8A0C\\\\x8E1B\\\\x4EBB": [
+      "Essence of Kirin"
+    ],
+    "enc:\\\\x4CB4\\\\xCCA6\\\\xCEAA\\\\x6563": [
+      "Essence of Turtle"
+    ],
+    "enc:\\\\x4CB5\\\\xCC01\\\\xD4A3\\\\x1688": [
+      "Essence of Phoenix"
+    ],
+    "enc:\\\\x4CB6\\\\xC4D0\\\\x919C\\\\x4F07": [
+      "Essence of Dragon"
+    ],
+    "enc:\\\\x4D4D\\\\xA983\\\\xC665\\\\x743F": [
+      "Bound Vizu"
+    ],
+    "enc:\\\\x4D4E\\\\x99AE\\\\xBB5A\\\\x482E": [
+      "Bound Kitah"
+    ],
+    "enc:\\\\x4D4F\\\\x86A5\\\\xC24C\\\\x2672": [
+      "Bound Teinai"
+    ],
+    "enc:\\\\x4D50\\\\x82E5\\\\x9C46\\\\x5159": [
+      "Bound Jaizhanju"
+    ],
+    "enc:\\\\x4D51\\\\xF9EF\\\\x7171": [
+      "Bound Karei"
+    ],
+    "enc:\\\\x4D52\\\\x9369\\\\x2EA1": [
+      "Bound Naku"
+    ],
+    "enc:\\\\x4D53\\\\xF810\\\\xFA9B\\\\x355E": [
+      "Bound Zojun"
+    ],
+    "enc:\\\\x4D54\\\\xFE91\\\\xBDA9\\\\x408A": [
+      "Bound Kaolai"
+    ],
+    "enc:\\\\x4DF7\\\\x90C9\\\\xFAD0\\\\x182C": [
+      "Argo"
+    ],
+    "enc:\\\\x4E05\\\\x9CE9\\\\x93A0\\\\x1335": [
+      "Seaguard Hala"
+    ],
+    "enc:\\\\x4E08\\\\xF568\\\\x86F8\\\\x69BD": [
+      "Daeman"
+    ],
+    "enc:\\\\x4E16\\\\xC637\\\\xD628\\\\x2015": [
+      "Seaguard Eli"
+    ],
+    "enc:\\\\x4E19\\\\x84BD\\\\x905B\\\\x2807": [
+      "Aurora"
+    ],
+    "enc:\\\\x4E27\\\\x9DB8\\\\x8B5A\\\\x7302": [
+      "Seaguard Gita"
+    ],
+    "enc:\\\\x519D\\\\xAAD1\\\\xA08F\\\\x768C": [
+      "Shiro Tagachi"
+    ],
+    "enc:\\\\x519E\\\\x9E1D\\\\xFE53\\\\x688C": [
+      "Gate Guard"
+    ],
+    "enc:\\\\x51E8\\\\xD29C\\\\xCE70\\\\x39FC": [
+      "Shiro Tagachi"
     ],
     "enc:\\\\x5C88\\\\xF60F\\\\xC73B\\\\x5C63": [
       "Huan"
@@ -1555,11 +1945,29 @@
     "enc:\\\\x7E26\\\\xE4CB\\\\xE50F\\\\x77AE": [
       "The Afflicted Li Yun"
     ],
+    "enc:\\\\x7E27\\\\xC894\\\\xC2BF\\\\x6B0C": [
+      "The Afflicted Huan"
+    ],
+    "enc:\\\\x7E28\\\\xF4A3\\\\xEFDB\\\\x2F66": [
+      "The Afflicted Kam"
+    ],
+    "enc:\\\\x7E29\\\\x85A3\\\\x6F3E": [
+      "The Afflicted Miju"
+    ],
+    "enc:\\\\x7E2A\\\\xE4F0\\\\x930B\\\\x3069": [
+      "The Afflicted Ako"
+    ],
     "enc:\\\\x7E2B\\\\xFA15\\\\xE1A7\\\\x1C2E": [
       "The Afflicted Huan"
     ],
     "enc:\\\\x7E2C\\\\xB865\\\\xD209\\\\x062C": [
       "The Afflicted Hakaru"
+    ],
+    "enc:\\\\x7EA3\\\\x92F4\\\\x9D1C\\\\x3911": [
+      "Sword Ancient Kai"
+    ],
+    "enc:\\\\x7EA4\\\\xE1B9\\\\xBFA3\\\\x2556": [
+      "Famished Ancient Brrne"
     ],
     "enc:\\\\x7EAE\\\\xAA00\\\\xC465\\\\x0640": [
       "Necromancer's Construct"
@@ -1572,6 +1980,12 @@
     ],
     "enc:\\\\x7F39\\\\xD18A\\\\xA785\\\\x01EC": [
       "Strongroot Tanglebranch"
+    ],
+    "enc:\\\\x7F3B\\\\x95C3\\\\xA078\\\\x6B18": [
+      "Kyril Oathwarden"
+    ],
+    "enc:\\\\x7F3C\\\\xB84E\\\\xD17E\\\\x2CA9": [
+      "Sunreach Warmaker"
     ],
     "enc:\\\\x7F3E\\\\x840F\\\\x79FC": [
       "Razorfang Hazeclaw"
@@ -1603,6 +2017,9 @@
     "enc:\\\\x7F51\\\\x9D31\\\\xA329\\\\x0687": [
       "Baozo Evilbranch"
     ],
+    "enc:\\\\x7F55\\\\xB050\\\\xF54F\\\\x5FE9": [
+      "Razortongue Frothspit"
+    ],
     "enc:\\\\x7F59\\\\xE8E8\\\\x84BE\\\\x2382": [
       "Quansong Spiritspeak"
     ],
@@ -1617,6 +2034,12 @@
     ],
     "enc:\\\\x8101\\\\x02C9\\\\xE5BD\\\\xD10D\\\\x7236": [
       "Ahvha Sankii"
+    ],
+    "enc:\\\\x8101\\\\x04B0\\\\x84AE\\\\x92D3\\\\x6846": [
+      "Jade Brotherhood Mage"
+    ],
+    "enc:\\\\x8101\\\\x04B1\\\\xA579\\\\xBCA7\\\\x6070": [
+      "Jade Brotherhood Ritualist"
     ],
     "enc:\\\\x8101\\\\x04F4\\\\xC70B\\\\xF5EA\\\\x0534": [
       "Ruby Djinn"
@@ -1822,6 +2245,9 @@
     "enc:\\\\x8101\\\\x1201\\\\xBAE9\\\\xEED9\\\\x6B26": [
       "Brokk Ripsnort"
     ],
+    "enc:\\\\x8101\\\\x150A\\\\x9F66\\\\x3D24": [
+      "Champion Puran"
+    ],
     "enc:\\\\x8101\\\\x1554\\\\xA7EB\\\\x3D37": [
       "Immolated Djinn"
     ],
@@ -1857,6 +2283,9 @@
     ],
     "enc:\\\\x8101\\\\x1562\\\\xFF30\\\\xAE7B\\\\x058A": [
       "Midshipman Morolah"
+    ],
+    "enc:\\\\x8101\\\\x188A\\\\xEF7C\\\\x9520\\\\x1E5B": [
+      "Torment Claw"
     ],
     "enc:\\\\x8101\\\\x1906\\\\xFF4B\\\\x2EFD": [
       "Screecher"
@@ -1924,6 +2353,30 @@
     "enc:\\\\x8101\\\\x1C7C\\\\x8C89\\\\xEE9D\\\\x0105": [
       "Corsair Admiral"
     ],
+    "enc:\\\\x8101\\\\x1C7D\\\\x8E4A\\\\xA32C\\\\x013A": [
+      "Corsair Wizard"
+    ],
+    "enc:\\\\x8101\\\\x1C7E\\\\xE685\\\\xAB77\\\\x070E": [
+      "Corsair Blackhand"
+    ],
+    "enc:\\\\x8101\\\\x1C7F\\\\xEFCA\\\\x9E8D\\\\x5DD1": [
+      "Corsair Cook"
+    ],
+    "enc:\\\\x8101\\\\x1C80\\\\xD28E\\\\xCF9C\\\\x6D69": [
+      "Corsair Bosun"
+    ],
+    "enc:\\\\x8101\\\\x1C81\\\\x99EB\\\\x837C\\\\x5EC0": [
+      "Corsair Cutthroat"
+    ],
+    "enc:\\\\x8101\\\\x1C82\\\\xC173\\\\x7C8F": [
+      "Corsair Raider"
+    ],
+    "enc:\\\\x8101\\\\x1C83\\\\xC289\\\\x9DED\\\\x1777": [
+      "Corsair Berserker"
+    ],
+    "enc:\\\\x8101\\\\x1C84\\\\x9767\\\\xF481\\\\x09E4": [
+      "Corsair Commandant"
+    ],
     "enc:\\\\x8101\\\\x1CB8\\\\xC207\\\\xFADF\\\\x6028": [
       "Thought of Darkness"
     ],
@@ -1972,8 +2425,41 @@
     "enc:\\\\x8101\\\\x1F3F\\\\xFACD\\\\xEE60\\\\x334D": [
       "Anguish Titan"
     ],
+    "enc:\\\\x8101\\\\x2014\\\\xCD2D\\\\xE9B0\\\\x67D6": [
+      "Suubay the Greedy"
+    ],
+    "enc:\\\\x8101\\\\x201F\\\\xABF4\\\\x97B6\\\\x611E": [
+      "Killer Iboga"
+    ],
+    "enc:\\\\x8101\\\\x2049\\\\x8B6D\\\\xF4F2\\\\x5B09": [
+      "Scythe of Chaos"
+    ],
     "enc:\\\\x8101\\\\x204A\\\\xEC57\\\\xE6ED\\\\x10FB": [
       "Despair Titan"
+    ],
+    "enc:\\\\x8101\\\\x2108\\\\xE960\\\\xC189\\\\x03CD": [
+      "Skree Talon"
+    ],
+    "enc:\\\\x8101\\\\x210A\\\\xB2B6\\\\xCD9C\\\\x054C": [
+      "Skree Warbler"
+    ],
+    "enc:\\\\x8101\\\\x210C\\\\x95BE\\\\x3A6E": [
+      "Ridgeback Skale"
+    ],
+    "enc:\\\\x8101\\\\x210D\\\\x8FF4\\\\xF02B\\\\x6725": [
+      "Skale Lasher"
+    ],
+    "enc:\\\\x8101\\\\x210F\\\\xD5A1\\\\xB598\\\\x577E": [
+      "Juvenile Bladed Termite"
+    ],
+    "enc:\\\\x8101\\\\x2112\\\\xAE1A\\\\xA228\\\\x5B85": [
+      "Bladed Termite"
+    ],
+    "enc:\\\\x8101\\\\x2115\\\\x92CF\\\\x03B4": [
+      "Stormseed Jacaranda"
+    ],
+    "enc:\\\\x8101\\\\x2116\\\\xA93A\\\\xFC9B\\\\x2407": [
+      "Fanged Iboga"
     ],
     "enc:\\\\x8101\\\\x25C6\\\\xAB44\\\\xD387\\\\x428C": [
       "Smothering Tendrils"
@@ -2004,6 +2490,24 @@
     ],
     "enc:\\\\x8101\\\\x2D93\\\\xB0E4\\\\xA9EF\\\\x1A03": [
       "Restless Dead"
+    ],
+    "enc:\\\\x8101\\\\x32EF\\\\x8707\\\\x9391\\\\x2FD0": [
+      "Corsair"
+    ],
+    "enc:\\\\x8101\\\\x32F0\\\\xC153\\\\xC6DE\\\\x6052": [
+      "Corsair"
+    ],
+    "enc:\\\\x8101\\\\x3705\\\\xD5FA\\\\x1B14": [
+      "Sunspear Volunteer"
+    ],
+    "enc:\\\\x8101\\\\x370A\\\\x8C0D\\\\xEC56\\\\x42C3": [
+      "Sunspear Volunteer"
+    ],
+    "enc:\\\\x8101\\\\x3816\\\\xE1B0\\\\xC851\\\\x0EB7": [
+      "Elonbel"
+    ],
+    "enc:\\\\x8101\\\\x3819\\\\xB670\\\\x724A": [
+      "Wounded Corsair"
     ],
     "enc:\\\\x8101\\\\x38EC\\\\xD08B\\\\x8C46\\\\x2EB7": [
       "The Darkness"
@@ -2125,14 +2629,101 @@
     "enc:\\\\x8101\\\\x45D5\\\\xEC58\\\\x881D\\\\x5589": [
       "Jahai Rat"
     ],
+    "enc:\\\\x8101\\\\x464A\\\\xD6DA\\\\xD6AD\\\\x2BA0": [
+      "Skree Hatchling"
+    ],
+    "enc:\\\\x8101\\\\x464B\\\\xB117\\\\xFDC3\\\\x517B": [
+      "Skree Fledgeling"
+    ],
+    "enc:\\\\x8101\\\\x4651\\\\x98C5\\\\xA7A1\\\\x708D": [
+      "Grub Lance"
+    ],
+    "enc:\\\\x8101\\\\x4652\\\\xBF41\\\\xB074\\\\x4D76": [
+      "Preying Lance"
+    ],
+    "enc:\\\\x8101\\\\x4656\\\\xAF22\\\\xAF35\\\\x72C1": [
+      "Fanged Iboga"
+    ],
+    "enc:\\\\x8101\\\\x4657\\\\xC7D2\\\\x8CEE\\\\x09E2": [
+      "Fanged Iboga"
+    ],
+    "enc:\\\\x8101\\\\x4658\\\\x9DC1\\\\x7476": [
+      "Stormseed Jacaranda"
+    ],
+    "enc:\\\\x8101\\\\x4659\\\\xBBE3\\\\xE459\\\\x1183": [
+      "Stormseed Jacaranda"
+    ],
+    "enc:\\\\x8101\\\\x465C\\\\xC826\\\\x92E9\\\\x3A2B": [
+      "Skale Blighter"
+    ],
+    "enc:\\\\x8101\\\\x465D\\\\xB4AB\\\\xA0AC\\\\x1976": [
+      "Frigid Skale"
+    ],
+    "enc:\\\\x8101\\\\x465E\\\\xC5B5\\\\xE657\\\\x291A": [
+      "Ridgeback Skale"
+    ],
+    "enc:\\\\x8101\\\\x465F\\\\xC614\\\\xB1C4\\\\x2264": [
+      "Ridgeback Skale"
+    ],
+    "enc:\\\\x8101\\\\x4663\\\\xB1BF\\\\xB8A4\\\\x1BCA": [
+      "Skale Lasher"
+    ],
+    "enc:\\\\x8101\\\\x4664\\\\xE23C\\\\x2CA3": [
+      "Skale Lasher"
+    ],
+    "enc:\\\\x8101\\\\x4665\\\\x9E79\\\\xADAB\\\\x0128": [
+      "Suit of 15 Armor"
+    ],
+    "enc:\\\\x8101\\\\x4666\\\\x883A\\\\xFD69\\\\x1A36": [
+      "Suit of 35 Armor"
+    ],
+    "enc:\\\\x8101\\\\x4667\\\\x8894\\\\xF1DF\\\\x1DB7": [
+      "Suit of 55 Armor"
+    ],
+    "enc:\\\\x8101\\\\x4668\\\\x9A0F\\\\x58D9": [
+      "Practice Target"
+    ],
     "enc:\\\\x8101\\\\x46AA\\\\x4140": [
       "Tusked Howler"
     ],
     "enc:\\\\x8101\\\\x46AB\\\\xB705\\\\x0EB7": [
       "Steelfang Drake"
     ],
+    "enc:\\\\x8101\\\\x46CC\\\\xFF84\\\\xE7D6\\\\x4273": [
+      "Midshipman Bennis"
+    ],
+    "enc:\\\\x8101\\\\x46D0\\\\xEC0A\\\\x942A\\\\x041A": [
+      "Corsair Mage"
+    ],
+    "enc:\\\\x8101\\\\x46D3\\\\xC879\\\\xBD02\\\\x7FCA": [
+      "Corsair Healer"
+    ],
+    "enc:\\\\x8101\\\\x46D5\\\\xFD6E\\\\x90AC\\\\x034E": [
+      "Corsair Buccaneer"
+    ],
+    "enc:\\\\x8101\\\\x46D7\\\\xCD1D\\\\xBE32\\\\x61B6": [
+      "Corsair Lookout"
+    ],
+    "enc:\\\\x8101\\\\x46D8\\\\xD6CB\\\\xF813\\\\x43DB": [
+      "Corsair Spotter"
+    ],
+    "enc:\\\\x8101\\\\x46E2\\\\x9C0C\\\\xA2CC\\\\x4592": [
+      "Corsair Captain"
+    ],
+    "enc:\\\\x8101\\\\x46E3\\\\xD711\\\\xABBA\\\\x2A4B": [
+      "Shiro Tagachi"
+    ],
     "enc:\\\\x8101\\\\x46EA\\\\xE602\\\\xC496\\\\x117A": [
       "Abaddon"
+    ],
+    "enc:\\\\x8101\\\\x46F6\\\\xC35B\\\\xAA18\\\\x37C3": [
+      "Margonite High Priest"
+    ],
+    "enc:\\\\x8101\\\\x46F7\\\\x93C1\\\\xC40F\\\\x5558": [
+      "Margonite Patriarch"
+    ],
+    "enc:\\\\x8101\\\\x4715\\\\xCC44\\\\x8775\\\\x0CD5": [
+      "Undead Lich"
     ],
     "enc:\\\\x8101\\\\x471C\\\\xFC06\\\\x8512\\\\x5F61": [
       "Awakened Head"
@@ -2158,8 +2749,35 @@
     "enc:\\\\x8101\\\\x4738\\\\xB0CC\\\\xA0E6\\\\x64FC": [
       "Spirit of Empowerment"
     ],
+    "enc:\\\\x8101\\\\x4739\\\\xF7DA\\\\xA0A8\\\\x4E43": [
+      "Spirit of Recovery"
+    ],
     "enc:\\\\x8101\\\\x473A\\\\xFF97\\\\x44BF": [
       "Spirit of Fury"
+    ],
+    "enc:\\\\x8101\\\\x47A2\\\\xA4A9\\\\xC09E\\\\x3F8F": [
+      "Chineh Soaring Light"
+    ],
+    "enc:\\\\x8101\\\\x47A5\\\\xEFAC\\\\xD721\\\\x4E03": [
+      "Bladed Termite"
+    ],
+    "enc:\\\\x8101\\\\x47A7\\\\x8457\\\\xEEC0\\\\x5E50": [
+      "Suneh Stormbringer"
+    ],
+    "enc:\\\\x8101\\\\x491C\\\\xE2ED\\\\xCD02\\\\x2998": [
+      "Skree Talon"
+    ],
+    "enc:\\\\x8101\\\\x491D\\\\xD344\\\\xCE87\\\\x16B5": [
+      "Skree Warbler"
+    ],
+    "enc:\\\\x8101\\\\x49B9\\\\xC647\\\\x381A": [
+      "Irontooth Drake"
+    ],
+    "enc:\\\\x8101\\\\x49E9\\\\xF9E0\\\\xA6B9\\\\x0D10": [
+      "Stalking Nephila"
+    ],
+    "enc:\\\\x8101\\\\x49EB\\\\xA26F\\\\x9E48\\\\x5FB3": [
+      "Stalking Nephila"
     ],
     "enc:\\\\x8101\\\\x4A03\\\\xD537\\\\x9E2A\\\\x6374": [
       "Veldt Nephila"
@@ -2305,6 +2923,15 @@
     "enc:\\\\x8101\\\\x5239\\\\x9FAF\\\\x846B\\\\x5B7B": [
       "Mandragor Terror"
     ],
+    "enc:\\\\x8101\\\\x523C\\\\xD541\\\\xFFBF\\\\x3B6A": [
+      "Tarom Rockbreaker"
+    ],
+    "enc:\\\\x8101\\\\x523F\\\\xEB9F\\\\xADF3\\\\x32FD": [
+      "Mandragor Imp"
+    ],
+    "enc:\\\\x8101\\\\x5244\\\\xEC01\\\\xE989\\\\x08B5": [
+      "Mandragor Slither"
+    ],
     "enc:\\\\x8101\\\\x5249\\\\xCA76\\\\x8354\\\\x71D5": [
       "Enadiz the Hardheaded"
     ],
@@ -2340,6 +2967,9 @@
     ],
     "enc:\\\\x8101\\\\x5543\\\\xE49C\\\\xD2F6\\\\x22B6": [
       "Fondalz the Spiteful"
+    ],
+    "enc:\\\\x8101\\\\x5596\\\\x5560": [
+      "Hautoh the Pilferer"
     ],
     "enc:\\\\x8101\\\\x5719\\\\xFD4C\\\\x3414": [
       "Neoli the Contagious"
@@ -2494,8 +3124,14 @@
     "enc:\\\\x8101\\\\x743B\\\\x9705\\\\x9068\\\\x1DFD": [
       "Mystic Mandragor"
     ],
+    "enc:\\\\x8101\\\\x743C\\\\xA6FF\\\\x87EB\\\\x0E59": [
+      "Modniir Priest"
+    ],
     "enc:\\\\x8101\\\\x743D\\\\xEC98\\\\x990C\\\\x78F8": [
       "Modniir Berserker"
+    ],
+    "enc:\\\\x8101\\\\x743E\\\\xF0A0\\\\xAB26\\\\x5924": [
+      "Modniir Hunter"
     ],
     "enc:\\\\x8101\\\\x7495\\\\x81EA\\\\xD0F2\\\\x62D2": [
       "Grawl Dark Priest"
@@ -2554,6 +3190,9 @@
     "enc:\\\\x8101\\\\x74D1\\\\xCBA1\\\\xB77E\\\\x5BF4": [
       "Mountain Pinesoul"
     ],
+    "enc:\\\\x8101\\\\x74D2\\\\x9E38\\\\xBAA6\\\\x2157": [
+      "Mountain Aloe"
+    ],
     "enc:\\\\x8101\\\\x74D3\\\\xAC1F\\\\x812B\\\\x4E47": [
       "Spectral Vaettir"
     ],
@@ -2563,6 +3202,12 @@
     "enc:\\\\x8101\\\\x74D6\\\\xF9FA\\\\xE48E\\\\x6905": [
       "Mandragor Scavenger"
     ],
+    "enc:\\\\x8101\\\\x74FC\\\\xB6B8\\\\xCB0A\\\\x243A": [
+      "Stormcloud Incubus"
+    ],
+    "enc:\\\\x8101\\\\x7504\\\\xB836\\\\x901F\\\\x54BB": [
+      "Terrorbond Dryder"
+    ],
     "enc:\\\\x8101\\\\x7508\\\\xA146\\\\xE69E\\\\x2CFD": [
       "Shattered Elemental"
     ],
@@ -2571,6 +3216,15 @@
     ],
     "enc:\\\\x8101\\\\x750A\\\\x8AF5\\\\xC2E0\\\\x110A": [
       "Whirling Wisp"
+    ],
+    "enc:\\\\x8101\\\\x7515\\\\xE1D5\\\\x857C\\\\x0B27": [
+      "Shimmering Ooze"
+    ],
+    "enc:\\\\x8101\\\\x7517\\\\x9868\\\\xD72E\\\\x1D64": [
+      "Earthbound Ooze"
+    ],
+    "enc:\\\\x8101\\\\x7518\\\\xF94F\\\\xEC97\\\\x01DA": [
+      "Aggressive Ooze"
     ],
     "enc:\\\\x8101\\\\x7585\\\\x17C62\\\\x0764": [
       "Charr Dominator"
@@ -2608,11 +3262,47 @@
     "enc:\\\\x8101\\\\x7710\\\\xA247\\\\x58DC": [
       "Angorodon"
     ],
+    "enc:\\\\x8101\\\\x77F8\\\\xA9F8\\\\xB914\\\\x5A9A": [
+      "Destroyer of Sinew"
+    ],
+    "enc:\\\\x8101\\\\x77F9\\\\xB655\\\\x9C32\\\\x2EA6": [
+      "Destroyer of Bones"
+    ],
+    "enc:\\\\x8101\\\\x77FA\\\\x8A2B\\\\xB2EF\\\\x4C94": [
+      "Destroyer of Flesh"
+    ],
+    "enc:\\\\x8101\\\\x782C\\\\xB14E\\\\xFB29\\\\x2ACD": [
+      "Snow Wurm"
+    ],
+    "enc:\\\\x8101\\\\x7833\\\\x9371\\\\xA27E\\\\x5914": [
+      "Fragment of Antiquities"
+    ],
     "enc:\\\\x8101\\\\x790C\\\\xE4FD\\\\xB49B\\\\x03C1": [
       "Mandragor Shadowfang"
     ],
     "enc:\\\\x8101\\\\x790D\\\\x9881\\\\x1289": [
       "Mantid Digger"
+    ],
+    "enc:\\\\x8101\\\\x7AE1\\\\x9B61\\\\x99CC\\\\x0533": [
+      "Glacial Griffon"
+    ],
+    "enc:\\\\x8101\\\\x7AEB\\\\xF115\\\\x9F6C\\\\x2732": [
+      "Frostmaw the Kinslayer"
+    ],
+    "enc:\\\\x8101\\\\x7AEC\\\\xF828\\\\xED61\\\\x19D0": [
+      "Frost Wurm Larvae"
+    ],
+    "enc:\\\\x8101\\\\x7AED\\\\x82DC\\\\xC710\\\\x661D": [
+      "Frost Wurm Young"
+    ],
+    "enc:\\\\x8101\\\\x7BA5\\\\xF660\\\\x974E\\\\x76C1": [
+      "Mist Vaettir"
+    ],
+    "enc:\\\\x8101\\\\x7BA6\\\\xBB66\\\\xE73B\\\\x14C6": [
+      "Shadow Vaettir"
+    ],
+    "enc:\\\\x8101\\\\x7BA7\\\\xF7FD\\\\xD7C9\\\\x74C4": [
+      "Scourge Vaettir"
     ],
     "enc:\\\\x8101\\\\x7F4D\\\\xFC50\\\\xD378\\\\x2E42": [
       "Mandragor Smoke Devil"
@@ -2644,6 +3334,9 @@
     "enc:\\\\x8102\\\\x047B\\\\xBF67\\\\x83FF\\\\x479D": [
       "Charr Seeker"
     ],
+    "enc:\\\\x8102\\\\x0480\\\\xF084\\\\xE5AA\\\\x030F": [
+      "Stone Summit Arcanist"
+    ],
     "enc:\\\\x8102\\\\x0482\\\\xBE12\\\\xB67F\\\\x1AF3": [
       "Stone Summit Herder"
     ],
@@ -2656,6 +3349,12 @@
     "enc:\\\\x8102\\\\x05BD\\\\x9C5E\\\\x5B24": [
       "Paw Darkflame"
     ],
+    "enc:\\\\x8102\\\\x0632\\\\xB63A\\\\xFC97\\\\x2415": [
+      "Fronis Irontoe"
+    ],
+    "enc:\\\\x8102\\\\x0634\\\\x8201\\\\x98DD\\\\x5728": [
+      "Norn Brawler"
+    ],
     "enc:\\\\x8102\\\\x063A\\\\x82F6\\\\x982C\\\\x246B": [
       "Gharaz the Glutton"
     ],
@@ -2665,14 +3364,47 @@
     "enc:\\\\x8102\\\\x0D21\\\\xA9D7\\\\xEC21\\\\x5A45": [
       "Kveldulf"
     ],
+    "enc:\\\\x8102\\\\x0D28\\\\xD728\\\\x8B36\\\\x6219": [
+      "Rabbit"
+    ],
     "enc:\\\\x8102\\\\x0D2D\\\\xCACD\\\\xAA82\\\\x4813": [
       "Spafrod Iceblood"
     ],
     "enc:\\\\x8102\\\\x0EA5\\\\xBE4A\\\\xF84F\\\\x3B52": [
       "Dreamroot Mandragor"
     ],
+    "enc:\\\\x8102\\\\x0EA6\\\\x945A\\\\xE0DB\\\\x3013": [
+      "Dreamroot Mandragor"
+    ],
+    "enc:\\\\x8102\\\\x0EA8\\\\xF21F\\\\xE260\\\\x0FCC": [
+      "Dreamroot Mandragor"
+    ],
+    "enc:\\\\x8102\\\\x0EAA\\\\xAEC8\\\\x8D55\\\\x4045": [
+      "Ulcerous Mandragor"
+    ],
+    "enc:\\\\x8102\\\\x0EAC\\\\x99EA\\\\x4070": [
+      "Mandragor Scavenger"
+    ],
     "enc:\\\\x8102\\\\x0EAD\\\\x822D\\\\x38FD": [
       "Mystic Mandragor"
+    ],
+    "enc:\\\\x8102\\\\x0EAE\\\\xF896\\\\xFB1F\\\\x54C6": [
+      "Mystic Mandragor"
+    ],
+    "enc:\\\\x8102\\\\x0EAF\\\\xF1DC\\\\x7985": [
+      "Mystic Mandragor"
+    ],
+    "enc:\\\\x8102\\\\x0EB2\\\\xEBB0\\\\xCDB8\\\\x01E6": [
+      "Jotun Mindbreaker"
+    ],
+    "enc:\\\\x8102\\\\x0EB3\\\\xEF9F\\\\xB083\\\\x515A": [
+      "Jotun Bloodcurdler"
+    ],
+    "enc:\\\\x8102\\\\x0EB4\\\\xE678\\\\xAD97\\\\x0F76": [
+      "Jotun Skullsmasher"
+    ],
+    "enc:\\\\x8102\\\\x0F9E\\\\xBD9B\\\\xF218\\\\x7E88": [
+      "Krak Flamewhip"
     ],
     "enc:\\\\x8102\\\\x0FA0\\\\xC3D3\\\\xF9AC\\\\x2343": [
       "Ambassador Kharnige"
@@ -2689,11 +3421,38 @@
     "enc:\\\\x8102\\\\x141C\\\\xAB55\\\\xAE8D\\\\x38D8": [
       "Carrion Feeder"
     ],
+    "enc:\\\\x8102\\\\x14A4\\\\xB62C\\\\xD146\\\\x1764": [
+      "Koren Wildrunner"
+    ],
+    "enc:\\\\x8102\\\\x14A6\\\\xCED5\\\\xC0CF\\\\x682B": [
+      "Myish, Lady of the Lake"
+    ],
+    "enc:\\\\x8102\\\\x14A7\\\\xC04E\\\\x4BA9": [
+      "Whiteout"
+    ],
+    "enc:\\\\x8102\\\\x14B1\\\\xD3D1\\\\x865E\\\\x6BC6": [
+      "Nulfastu Earthbound"
+    ],
+    "enc:\\\\x8102\\\\x14B3\\\\xC81D\\\\xBFD2\\\\x0C82": [
+      "Frost Wurm"
+    ],
+    "enc:\\\\x8102\\\\x14B4\\\\xAF5A\\\\xEB3E\\\\x2457": [
+      "Frost Siege Wurm"
+    ],
+    "enc:\\\\x8102\\\\x14BE\\\\x9C0B\\\\xAD8D\\\\x5469": [
+      "Bloodtaint Dryder"
+    ],
     "enc:\\\\x8102\\\\x18E7\\\\xFAD2\\\\x3807": [
       "Alesia"
     ],
+    "enc:\\\\x8102\\\\x18FF\\\\xD496\\\\x974E\\\\x0B9A": [
+      "Kisai"
+    ],
     "enc:\\\\x8102\\\\x1903\\\\xEEF6\\\\xBAA8\\\\x0AE6": [
       "Lo Sha"
+    ],
+    "enc:\\\\x8102\\\\x1905\\\\x818E\\\\xAB0A\\\\x227B": [
+      "Lukas"
     ],
     "enc:\\\\x8102\\\\x1908\\\\x9126\\\\xB52B\\\\x4538": [
       "Magni the Bison"
@@ -2704,11 +3463,26 @@
     "enc:\\\\x8102\\\\x1914\\\\xEF47\\\\x035E": [
       "Onyx"
     ],
+    "enc:\\\\x8102\\\\x191A\\\\xAA63\\\\xB478\\\\x4D9B": [
+      "Razah"
+    ],
     "enc:\\\\x8102\\\\x191E\\\\xB8ED\\\\xEEDD\\\\x10C3": [
       "Talon Silverwing"
     ],
+    "enc:\\\\x8102\\\\x1928\\\\xC0DE\\\\x8E8F\\\\x1D33": [
+      "Xandra"
+    ],
     "enc:\\\\x8102\\\\x192C\\\\xAD98\\\\xB165\\\\x7E8C": [
       "Zho"
+    ],
+    "enc:\\\\x8102\\\\x1930\\\\xEF38\\\\x9B75\\\\x3345": [
+      "Lieutenant Mahgma"
+    ],
+    "enc:\\\\x8102\\\\x1FC8\\\\x83CF\\\\x9A58\\\\x6F90": [
+      "Spirit of Agony"
+    ],
+    "enc:\\\\x8102\\\\x2041\\\\x9724\\\\xCC91\\\\x32B0": [
+      "Modniir Shaman"
     ],
     "enc:\\\\x8102\\\\x2044\\\\xC97B\\\\xB5B1\\\\x09F9": [
       "Avarr the Fallen"
@@ -2718,6 +3492,9 @@
     ],
     "enc:\\\\x8102\\\\x207C\\\\xCAE8\\\\x8738\\\\x7372": [
       "Berserking Aurochs"
+    ],
+    "enc:\\\\x8102\\\\x2099\\\\xD329\\\\xFF46\\\\x306C": [
+      "Stormcloud Incubus"
     ],
     "enc:\\\\x8102\\\\x20A9\\\\xB04D\\\\xCC78\\\\x2A9A": [
       "Mist Vaettir"
@@ -2730,6 +3507,18 @@
     ],
     "enc:\\\\x8102\\\\x20AE\\\\xFE30\\\\x9F20\\\\x237E": [
       "Stone Summit Carver"
+    ],
+    "enc:\\\\x8102\\\\x20AF\\\\xC89E\\\\x88F7\\\\x5A3F": [
+      "Stone Summit Crusher"
+    ],
+    "enc:\\\\x8102\\\\x20B0\\\\x987D\\\\xBD5F\\\\x30B8": [
+      "Stone Summit Carver"
+    ],
+    "enc:\\\\x8102\\\\x20B1\\\\xA3FB\\\\x9910\\\\x7611": [
+      "Stone Summit Ranger"
+    ],
+    "enc:\\\\x8102\\\\x21E0\\\\xBC02\\\\xA793\\\\x4B28": [
+      "White Crab"
     ],
     "enc:\\\\x8102\\\\x21EF\\\\xF2C0\\\\xC21A\\\\x7694": [
       "Arctic Wolf"
@@ -2745,6 +3534,9 @@
     ],
     "enc:\\\\x8102\\\\x2200\\\\x8991\\\\x2C07": [
       "Charr Seeker"
+    ],
+    "enc:\\\\x8102\\\\x2205\\\\x85AE\\\\x9E67\\\\x3A8C": [
+      "Ice Imp"
     ],
     "enc:\\\\x8102\\\\x23A0\\\\xB7D9\\\\xECA5\\\\x17AE": [
       "Lissah the Packleader"
@@ -2793,6 +3585,9 @@
     ],
     "enc:\\\\x8102\\\\x2A76\\\\xB9F0\\\\x8EE6\\\\x687F": [
       "Bone Fiend"
+    ],
+    "enc:\\\\x8102\\\\x2C67\\\\x861F\\\\xE579\\\\x3A14": [
+      "Regent of Ice"
     ],
     "enc:\\\\x8102\\\\x387B\\\\xACE0\\\\xCCF0\\\\x024A": [
       "Abaddon's Cursed"
@@ -2941,6 +3736,9 @@
     "enc:\\\\x8102\\\\x5F67\\\\xEF50\\\\xF303\\\\x30B0": [
       "Spirit of Suffering"
     ],
+    "enc:\\\\x8102\\\\x61B1\\\\xB564\\\\xA05E\\\\x2512": [
+      "White Mantle Ritualist"
+    ],
     "enc:\\\\x8102\\\\x621C\\\\xB5BD\\\\xBFC5\\\\x0666": [
       "Silent Peacekeeper"
     ],
@@ -3078,6 +3876,201 @@
     ],
     "enc:\\\\x8102\\\\x627E\\\\xB512\\\\xE3C8\\\\x642C": [
       "Lynx"
+    ],
+    "enc:\\\\x8102\\\\x6369\\\\xF130\\\\x6D55": [
+      "White Mantle Enforcer"
+    ],
+    "enc:\\\\x8102\\\\x636A\\\\x9C6B\\\\x91D4\\\\x21DF": [
+      "White Mantle Enforcer"
+    ],
+    "enc:\\\\x8102\\\\x636B\\\\xA942\\\\x1E89": [
+      "White Mantle Enforcer"
+    ],
+    "enc:\\\\x8102\\\\x636C\\\\x816A\\\\xD724\\\\x58DC": [
+      "White Mantle Enforcer"
+    ],
+    "enc:\\\\x8102\\\\x636D\\\\x989F\\\\xE154\\\\x30BB": [
+      "White Mantle Enforcer"
+    ],
+    "enc:\\\\x8102\\\\x636E\\\\xE592\\\\x931D\\\\x0AB3": [
+      "White Mantle Sycophant"
+    ],
+    "enc:\\\\x8102\\\\x636F\\\\xCF7A\\\\xEC84\\\\x28CC": [
+      "White Mantle Sycophant"
+    ],
+    "enc:\\\\x8102\\\\x6370\\\\xBF7E\\\\xBCD2\\\\x7F83": [
+      "White Mantle Sycophant"
+    ],
+    "enc:\\\\x8102\\\\x6371\\\\xAB02\\\\x265A": [
+      "White Mantle Sycophant"
+    ],
+    "enc:\\\\x8102\\\\x6372\\\\xC101\\\\x81F3\\\\x690C": [
+      "White Mantle Sycophant"
+    ],
+    "enc:\\\\x8102\\\\x6373\\\\xA15C\\\\xA145\\\\x235E": [
+      "White Mantle Sycophant"
+    ],
+    "enc:\\\\x8102\\\\x6374\\\\x834E\\\\xB26C\\\\x27C3": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x6375\\\\xBD27\\\\xC1B5\\\\x5D59": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x6376\\\\xFCB6\\\\xF61C\\\\x4A80": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x6377\\\\x9BB0\\\\xB792\\\\x7802": [
+      "White Mantle Fanatic"
+    ],
+    "enc:\\\\x8102\\\\x6378\\\\xABDF\\\\xBB72\\\\x57A6": [
+      "White Mantle Fanatic"
+    ],
+    "enc:\\\\x8102\\\\x6379\\\\x8C8E\\\\x960E\\\\x6C0D": [
+      "White Mantle Fanatic"
+    ],
+    "enc:\\\\x8102\\\\x637A\\\\x8DDC\\\\x4397": [
+      "White Mantle Fanatic"
+    ],
+    "enc:\\\\x8102\\\\x637B\\\\xC4BB\\\\x8D57\\\\x1C4E": [
+      "White Mantle Savant"
+    ],
+    "enc:\\\\x8102\\\\x637C\\\\x829E\\\\x9C70\\\\x14AD": [
+      "White Mantle Savant"
+    ],
+    "enc:\\\\x8102\\\\x637F\\\\xD6BC\\\\x9F15\\\\x6030": [
+      "White Mantle Adherent"
+    ],
+    "enc:\\\\x8102\\\\x6380\\\\xEA10\\\\xF883\\\\x30C9": [
+      "White Mantle Adherent"
+    ],
+    "enc:\\\\x8102\\\\x6381\\\\xB110\\\\x9551\\\\x3915": [
+      "White Mantle Adherent"
+    ],
+    "enc:\\\\x8102\\\\x6382\\\\xAF00\\\\x9599\\\\x6C1A": [
+      "White Mantle Adherent"
+    ],
+    "enc:\\\\x8102\\\\x6383\\\\x87DF\\\\x98E1\\\\x291E": [
+      "White Mantle Priest"
+    ],
+    "enc:\\\\x8102\\\\x6384\\\\xE692\\\\xD7C1\\\\x7A8E": [
+      "White Mantle Priest"
+    ],
+    "enc:\\\\x8102\\\\x6386\\\\xCA0E\\\\xCCDC\\\\x15C0": [
+      "White Mantle Priest"
+    ],
+    "enc:\\\\x8102\\\\x6387\\\\xCEC8\\\\x01F9": [
+      "White Mantle Abbot"
+    ],
+    "enc:\\\\x8102\\\\x6388\\\\xC601\\\\xD71D\\\\x2321": [
+      "White Mantle Abbot"
+    ],
+    "enc:\\\\x8102\\\\x6389\\\\x8675\\\\xC04A\\\\x6032": [
+      "White Mantle Abbot"
+    ],
+    "enc:\\\\x8102\\\\x638A\\\\xD096\\\\x9F5C\\\\x02E8": [
+      "White Mantle Abbot"
+    ],
+    "enc:\\\\x8102\\\\x638B\\\\x9EAD\\\\xBAAD\\\\x251A": [
+      "White Mantle Zealot"
+    ],
+    "enc:\\\\x8102\\\\x638C\\\\xF83E\\\\xA83E\\\\x7099": [
+      "White Mantle Zealot"
+    ],
+    "enc:\\\\x8102\\\\x638D\\\\x88CE\\\\xF099\\\\x5F87": [
+      "White Mantle Zealot"
+    ],
+    "enc:\\\\x8102\\\\x638E\\\\xB3BA\\\\xF279\\\\x3547": [
+      "White Mantle Zealot"
+    ],
+    "enc:\\\\x8102\\\\x638F\\\\xCB51\\\\x974E\\\\x6475": [
+      "White Mantle Knight"
+    ],
+    "enc:\\\\x8102\\\\x6390\\\\xEC1B\\\\xB5D7\\\\x274D": [
+      "White Mantle Knight"
+    ],
+    "enc:\\\\x8102\\\\x6391\\\\x8C3B\\\\xF4D0\\\\x4E95": [
+      "White Mantle Knight"
+    ],
+    "enc:\\\\x8102\\\\x6392\\\\xC370\\\\xC157\\\\x75EF": [
+      "White Mantle Knight"
+    ],
+    "enc:\\\\x8102\\\\x6393\\\\x9009\\\\xF589\\\\x0F0B": [
+      "White Mantle Scout"
+    ],
+    "enc:\\\\x8102\\\\x6394\\\\xAAB2\\\\xB0BC\\\\x1686": [
+      "White Mantle Scout"
+    ],
+    "enc:\\\\x8102\\\\x6395\\\\xAD9B\\\\xA343\\\\x6E1C": [
+      "White Mantle Scout"
+    ],
+    "enc:\\\\x8102\\\\x6396\\\\xEE5F\\\\xF6FF\\\\x49F4": [
+      "White Mantle Scout"
+    ],
+    "enc:\\\\x8102\\\\x6397\\\\xBA56\\\\xE031\\\\x4651": [
+      "White Mantle Seeker"
+    ],
+    "enc:\\\\x8102\\\\x6398\\\\xF4B4\\\\xD6E3\\\\x2D50": [
+      "White Mantle Seeker"
+    ],
+    "enc:\\\\x8102\\\\x6399\\\\xCC90\\\\x99AF\\\\x198C": [
+      "White Mantle Seeker"
+    ],
+    "enc:\\\\x8102\\\\x639A\\\\x8221\\\\xC1A9\\\\x204F": [
+      "White Mantle Seeker"
+    ],
+    "enc:\\\\x8102\\\\x639C\\\\xA5E7\\\\xE1E1\\\\x2466": [
+      "White Mantle Devotee"
+    ],
+    "enc:\\\\x8102\\\\x639D\\\\xB92A\\\\xC46C\\\\x7FDC": [
+      "White Mantle Devotee"
+    ],
+    "enc:\\\\x8102\\\\x639E\\\\xAF45\\\\xE552\\\\x729E": [
+      "White Mantle Devotee"
+    ],
+    "enc:\\\\x8102\\\\x639F\\\\xF5A8\\\\xAC57\\\\x3609": [
+      "White Mantle Devotee"
+    ],
+    "enc:\\\\x8102\\\\x63A0\\\\xBC0D\\\\xA853\\\\x5514": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x63A1\\\\xF53B\\\\xA02D\\\\x6F02": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x63A2\\\\xF8EF\\\\xE7E6\\\\x1656": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x63A3\\\\xCB87\\\\xE090\\\\x7017": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x63A4\\\\xE953\\\\x99CE\\\\x66DB": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x63A5\\\\xB50C\\\\xB85F\\\\x6B9C": [
+      "White Mantle Ritualist"
+    ],
+    "enc:\\\\x8102\\\\x63A6\\\\x9B35\\\\xA613\\\\x55F7": [
+      "White Mantle Champion"
+    ],
+    "enc:\\\\x8102\\\\x63A7\\\\x84E3\\\\xF55B\\\\x7AFE": [
+      "White Mantle Champion"
+    ],
+    "enc:\\\\x8102\\\\x63A8\\\\xFDDE\\\\x9B5B\\\\x4914": [
+      "White Mantle Champion"
+    ],
+    "enc:\\\\x8102\\\\x63A9\\\\xFAAA\\\\xC812\\\\x288C": [
+      "White Mantle Champion"
+    ],
+    "enc:\\\\x8102\\\\x6775\\\\xF9A5\\\\x99B1\\\\x0297": [
+      "White Mantle Zealot"
+    ],
+    "enc:\\\\x8102\\\\x6B6F\\\\xE6C0\\\\xC4C7\\\\x60B1": [
+      "Frostmaw Spawn"
+    ],
+    "enc:\\\\x8102\\\\x6B70\\\\x911F\\\\x9197\\\\x3BAB": [
+      "Frost Larvae"
+    ],
+    "enc:\\\\x8102\\\\x6B71\\\\xB25F\\\\xEBF0\\\\x16F8": [
+      "Young Frost Wurm"
     ],
     "enc:\\\\x8103\\\\x073F\\\\x8210\\\\xAE49\\\\x48D5": [
       "Student of Cracked Armor"

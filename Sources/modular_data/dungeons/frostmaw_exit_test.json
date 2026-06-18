@@ -1,0 +1,6 @@
+{
+  "name": "TEST exit Frostmaw L1 to Jaga",
+  "steps": [
+    {"type": "route", "name": "Leave dungeon to Jaga", "point": [-17200, 18320], "target_map_id": 546, "mode": "exit", "tolerance": 50}
+  ]
+}

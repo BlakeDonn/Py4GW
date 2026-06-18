@@ -1,0 +1,45 @@
+diff --git a/Py4GWCoreLib/modular/json_bt_compiler.py b/Py4GWCoreLib/modular/json_bt_compiler.py
+index 7c93c695..6d4cfe9b 100644
+--- a/Py4GWCoreLib/modular/json_bt_compiler.py
++++ b/Py4GWCoreLib/modular/json_bt_compiler.py
+@@ -319,6 +319,31 @@ def _build_interact(step: dict[str, Any], context: JsonBTCompilerContext) -> Beh
+     raise RecipeCompileError(f"Recipe {context.recipe_name!r} has unsupported interact action {action!r}.")
+ 
+ 
++def _maybe_leave_party_tree(step: dict[str, Any]) -> BehaviorTree:
++    """Leave party before travel ONLY when solo (multibox keep-party guard).
++
++    Travel normally disbands the party so a single-account bot can map cleanly.
++    In a multibox party (2+ human players) the leader's map-travel carries the
++    whole party along, so leaving would drop the group. Honor an explicit
++    ``"leave_party": false`` on the step to never leave; skip-on-error favors
++    keeping the party intact.
++    """
++    leave_flag = _bool(step.get("leave_party"), True)
++
++    def _maybe_leave() -> BehaviorTree.NodeState:
++        if leave_flag:
++            try:
++                from Py4GWCoreLib import Party
++
++                if int(Party.GetPlayerCount() or 1) <= 1:
++                    Party.LeaveParty()
++            except Exception:
++                pass
++        return BehaviorTree.NodeState.SUCCESS
++
++    return _action_tree("MapTravel::MaybeLeaveParty", _maybe_leave)
++
++
+ def _build_map(step: dict[str, Any], context: JsonBTCompilerContext) -> BehaviorTree:
+     action = _choice(step, "action", "travel")
+     if action == "travel":
+@@ -326,7 +351,7 @@ def _build_map(step: dict[str, Any], context: JsonBTCompilerContext) -> Behavior
+         return _sequence(
+             "MapTravel",
+             [
+-                BT.Party.LeaveParty(log=log),
++                _maybe_leave_party_tree(step),
+                 BT.Map.TravelToOutpost(
+                     outpost_id=_int(step.get("target_map_id", step.get("map_id")), 0),
+                     outpost_name=_text(step, "target_map_name", ""),

@@ -37,6 +37,7 @@ _RANDOM_DISTRICTS = [6, 7, 8, 9]
 _settings_loaded = False
 _SETTINGS_SECTION = "MountQinkaiSettings"
 _MULTIBOX_ALTS_KEY = "use_multibox_alts"
+_MULTIBOX_INCLUDE_HEROES_KEY = "multibox_include_heroes"
 _RANDOMIZE_DISTRICT_KEY = "randomize_district"
 _USE_CONSET_KEY = "use_conset"
 _USE_PCONS_KEY = "use_pcons"
@@ -64,6 +65,7 @@ _JADEITE_SHARD_FILTER = str(int(ModelID.Jadeite_Shard.value))
 _MERCHANT_MANAGED_WIDGETS = ("InventoryPlus",)
 _PRETRAVEL_DISABLE_WIDGETS = ("InventoryPlus",)
 _party_mode: int = 1  # 0 = Single Account with Heroes, 1 = Multiboxing
+_multibox_include_heroes: bool = False  # Multibox mode: leader also fills empty slots with Heroes tab lineup
 
 # Hero config
 _BOT_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in globals() else os.getcwd()
@@ -914,7 +916,8 @@ def _draw_hero_slot_editor(slot_index: int):
 
 def _draw_hero_settings_tab():
     global _hero_import_source_index
-    PyImGui.text("Configure up to 7 heroes for Single Account mode.")
+    PyImGui.text("Configure up to 7 heroes: used in Single Account mode, and in Multibox when 'Add leader heroes' is on.")
+    PyImGui.text("In Multibox the leader can hold up to 8 minus the account count; extra heroes are ignored by the game.")
     PyImGui.push_style_color(PyImGui.ImGuiCol.Text, (0.7, 0.7, 0.7, 1.0))
     PyImGui.text("Heroes are added in order; duplicates and empty slots are skipped.")
     PyImGui.pop_style_color(1)
@@ -957,12 +960,13 @@ def _draw_hero_settings_tab():
     PyImGui.end_child()
 
 
-def _setup_heroes(bot: Botting):
-    GLOBAL_CACHE.Party.LeaveParty()
-    for _ in range(8):
-        yield from bot.Wait._coro_for_time(250)
-        if GLOBAL_CACHE.Party.GetPlayerCount() <= 1:
-            break
+def _setup_heroes(bot: Botting, leave_party: bool = True):
+    if leave_party:
+        GLOBAL_CACHE.Party.LeaveParty()
+        for _ in range(8):
+            yield from bot.Wait._coro_for_time(250)
+            if GLOBAL_CACHE.Party.GetPlayerCount() <= 1:
+                break
     GLOBAL_CACHE.Party.Heroes.KickAllHeroes()
     yield from bot.Wait._coro_for_time(500)
 
@@ -992,6 +996,18 @@ def _maybe_setup_party(bot: Botting):
         yield from bot.helpers.Multibox._summon_all_accounts()
         yield from bot.Wait._coro_for_time(4000)
         yield from bot.helpers.Multibox._invite_all_accounts()
+        if _multibox_include_heroes:
+            # Wait for the human alt(s) to join before adding heroes, or the solo
+            # leader can grab a 7th hero and lock the alt out of the party.
+            expected = len(GLOBAL_CACHE.ShMem.GetAllAccountData())
+            for _ in range(20):  # ~10s max
+                if GLOBAL_CACHE.Party.GetPlayerCount() >= expected:
+                    break
+                yield from bot.Wait._coro_for_time(500)
+            hero_count = len({int(slot.hero_id) for slot in _hero_slots if int(slot.hero_id) > 0})
+            ConsoleLog(BOT_NAME, f"[Party] Multibox leader heroes: filling leader slots with {hero_count} configured hero(es).")
+            yield from bot.Wait._coro_for_time(1000)
+            yield from _setup_heroes(bot, leave_party=False)
         return
     yield from _setup_heroes(bot)
 
@@ -1229,7 +1245,7 @@ def _ensure_bot_ini(bot: Botting) -> str:
 
 
 def _load_settings(bot: Botting) -> None:
-    global _party_mode
+    global _party_mode, _multibox_include_heroes
     global _randomize_district, _restock_use_conset, _restock_use_pcons, _restock_use_summoning_stones
     global CONSET_RESTOCK_TARGET, PCON_RESTOCK_TARGET, SUMMONING_STONES_RESTOCK_TARGET
     global _restock_kits_enabled, _id_kits_target, _salvage_kits_target
@@ -1244,6 +1260,9 @@ def _load_settings(bot: Botting) -> None:
     _party_mode = 1 if IniManager().read_bool(
         ini_key, _SETTINGS_SECTION, _MULTIBOX_ALTS_KEY, _party_mode == 1
     ) else 0
+    _multibox_include_heroes = IniManager().read_bool(
+        ini_key, _SETTINGS_SECTION, _MULTIBOX_INCLUDE_HEROES_KEY, _multibox_include_heroes
+    )
     _randomize_district = IniManager().read_bool(
         ini_key, _SETTINGS_SECTION, _RANDOMIZE_DISTRICT_KEY, _randomize_district
     )
@@ -1311,6 +1330,7 @@ def _save_settings(bot: Botting) -> None:
         return
 
     IniManager().write_key(ini_key, _SETTINGS_SECTION, _MULTIBOX_ALTS_KEY, _party_mode == 1)
+    IniManager().write_key(ini_key, _SETTINGS_SECTION, _MULTIBOX_INCLUDE_HEROES_KEY, bool(_multibox_include_heroes))
     IniManager().write_key(ini_key, _SETTINGS_SECTION, _RANDOMIZE_DISTRICT_KEY, bool(_randomize_district))
     IniManager().write_key(ini_key, _SETTINGS_SECTION, _USE_CONSET_KEY, bool(_restock_use_conset))
     IniManager().write_key(ini_key, _SETTINGS_SECTION, _USE_PCONS_KEY, bool(_restock_use_pcons))
@@ -1340,7 +1360,7 @@ def _save_settings(bot: Botting) -> None:
 
 
 def _draw_settings():
-    global _party_mode
+    global _party_mode, _multibox_include_heroes
     global _restock_use_conset, _restock_use_pcons, _restock_use_summoning_stones
     global CONSET_RESTOCK_TARGET, PCON_RESTOCK_TARGET, SUMMONING_STONES_RESTOCK_TARGET
     global _randomize_district, _restock_kits_enabled, _id_kits_target, _salvage_kits_target
@@ -1369,6 +1389,10 @@ def _draw_settings():
         PyImGui.push_style_color(PyImGui.ImGuiCol.Text, (0.6, 0.9, 1.0, 1.0))
         PyImGui.text("Multibox mode summons, invites, and controls alt accounts.")
         PyImGui.pop_style_color(1)
+        new_include_heroes = PyImGui.checkbox("Add leader heroes (fill empty slots from Heroes tab)", _multibox_include_heroes)
+        if new_include_heroes != _multibox_include_heroes:
+            _multibox_include_heroes = new_include_heroes
+            changed = True
     PyImGui.separator()
 
     new_randomize = PyImGui.checkbox("Randomize EU District", _randomize_district)

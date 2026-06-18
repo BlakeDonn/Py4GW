@@ -80,16 +80,42 @@ def _fail_log(source: str, message: str, message_type=Console.MessageType.Warnin
 _CHEST_SERVICE_LOG_DIR = r"C:\Users\17274\code\py4gw\fresh\Logs\modular_bot"
 _CHEST_SERVICE_LOG_PATH = os.path.join(_CHEST_SERVICE_LOG_DIR, "chest_service.jsonl")
 
+# Account email is stable per GW process; cache the first non-empty read so each
+# log line costs no native call after the first. Each GW client is its own Python
+# process, so this module global is per-account and safe to cache.
+_chest_log_account: str = ""
+
+
+def _chest_account() -> str:
+    global _chest_log_account
+    if _chest_log_account:
+        return _chest_log_account
+    try:
+        acct = str(Player.GetAccountEmail() or "")
+    except Exception:
+        acct = ""
+    if acct:
+        _chest_log_account = acct
+    return acct
+
 
 def _chest_log(event: str, **fields) -> None:
-    """Append one JSON line per significant chest-service event (for offline debugging).
+    """Append one JSON line per significant chest-service event (for offline analytics).
 
     Runs regardless of the routine's ``log`` flag; wrapped fully in try/except so a logging
-    failure can never disturb the BT tick.
+    failure can never disturb the BT tick. Each line is stamped with a full ISO ``ts`` (so the
+    log survives midnight and sorts across sessions) and the ``account`` email (so a multibox
+    session -- every client appends to this one global file -- attributes per character).
+    ``t`` (HH:MM:SS) stays for back-compat with the pre-stamp reader.
     """
     try:
         os.makedirs(_CHEST_SERVICE_LOG_DIR, exist_ok=True)
-        obj = {"t": time.strftime("%H:%M:%S"), "event": event}
+        obj = {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "t": time.strftime("%H:%M:%S"),
+            "event": event,
+            "account": _chest_account(),
+        }
         obj.update(fields)
         with open(_CHEST_SERVICE_LOG_PATH, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(obj) + "\n")
@@ -1277,6 +1303,9 @@ class BTUpkeepers:
             "pickup_target": 0,          # agent_id of the drop currently being walked-to
             "pickup_target_started_ms": 0,
             "pickup_last_move_ms": 0,
+            # Drops seen at scan time ({item_id, model_id, rarity}), kept so loot_done can
+            # re-read their (async) names after the settle delay -- see PHASE_LOOT.
+            "drop_items": [],
         }
         chest_gadget_ids = {e.value for e in GadgetModelID if e.name.startswith("CHEST_")}
         chest_gadget_ids.update(int(g) for g in extra_chest_gadget_ids)
@@ -1470,6 +1499,7 @@ class BTUpkeepers:
         def _scan_and_queue_drops(chest_id: int) -> None:
             """Log every drop and queue the purple-or-rarer (and unowned/own) ones for pickup."""
             queue: list[int] = []
+            drops: list[dict] = []
             for agent_id in _ground_item_agents():
                 info = _drop_info(agent_id)
                 _chest_log(
@@ -1484,6 +1514,14 @@ class BTUpkeepers:
                     owner_id=int(info["owner_id"]),
                     dist=info["dist"],
                 )
+                # _drop_info already fired Item.RequestName; remember the drop so PHASE_LOOT can
+                # re-read the (by-then-resolved) name and emit it in the loot_done items array.
+                if int(info["item_id"]) > 0:
+                    drops.append({
+                        "item_id": int(info["item_id"]),
+                        "model_id": int(info["model_id"]),
+                        "rarity": info["rarity"],
+                    })
                 rarity_value = int(info["rarity_value"])
                 # owner_id 0 == unowned (free to loot); -1 == couldn't read (don't risk grabbing
                 # another player's drop). Matches the HeroAI looter's owner==0 lock rule.
@@ -1501,6 +1539,7 @@ class BTUpkeepers:
                     )
             state["pickup_queue"] = queue
             state["pickup_scanned"] = True
+            state["drop_items"] = drops
 
         def _tick_locked_chest_opener_service(node: BehaviorTree.Node):
             try:
@@ -1653,6 +1692,7 @@ class BTUpkeepers:
                     state["pickup_target"] = 0
                     state["pickup_target_started_ms"] = 0
                     state["pickup_last_move_ms"] = 0
+                    state["drop_items"] = []
                     _reset_pathing()
                     state["best_dist"] = None
                     state["best_dist_ms"] = int(now)
@@ -1994,7 +2034,25 @@ class BTUpkeepers:
                     _set_loot_suppressed(node, False)   # ensure HeroAI looting is back on
                     _own(node, False)   # hand off drops to HeroAI looter
                     if now - int(state["phase_started_ms"]) >= loot_settle_ms:
-                        _chest_log("loot_done", chest_id=int(chest))
+                        # Names were RequestName'd at scan time (>= loot_settle_ms ago), so the async
+                        # request has had time to land: re-read them now to de-blank the drop records.
+                        # One resolved name per model_id de-blanks all of that model's history offline,
+                        # so even partial resolution is a full win. Bounded by the drop count; guarded.
+                        named = []
+                        for d in (state.get("drop_items") or []):
+                            iid = int(d.get("item_id") or 0)
+                            try:
+                                nm = str(Item.GetName(iid) or "") if iid > 0 else ""
+                            except Exception:
+                                nm = ""
+                            named.append({
+                                "item_id": iid,
+                                "model_id": int(d.get("model_id") or -1),
+                                "name": nm,
+                                "rarity": d.get("rarity") or "unknown",
+                            })
+                        _chest_log("loot_done", chest_id=int(chest), items=named)
+                        state["drop_items"] = []
                         state["chest_id"] = 0
                         _enter(PHASE_IDLE)
                     return BehaviorTree.NodeState.RUNNING

@@ -249,8 +249,15 @@ class WindowLayouts:
 
     def get_all_accounts_from_json (self):
         import json
-        with open(self.accounts_file, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        self.all_accounts = []
+        if not os.path.exists(self.accounts_file):
+            return
+        try:
+            with open(self.accounts_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError) as e:
+            ConsoleLog("Layout Manager", f"Could not read accounts.json ({e}); using shared-memory accounts only.", log=True)
+            return
 
         seen = set()
         unique_accounts: list[ClientConfig] = []

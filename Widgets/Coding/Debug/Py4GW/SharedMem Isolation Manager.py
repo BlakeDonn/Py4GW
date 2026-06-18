@@ -11,6 +11,7 @@ MODULE_ICON = "Textures/Module_Icons/Isolation.png"
 _groups: dict[int, str] = {}
 _next_group_id: int = 1
 _ini_key: str = ""
+_window_ini_key: str = ""
 _ini_loaded: bool = False
 _assignments_applied: bool = False
 _ini_reload_timer: ThrottledTimer = ThrottledTimer(2000)
@@ -62,6 +63,20 @@ def _ensure_ini():
         return
     im = IniManager()
     _ini_key = im.ensure_global_key("Py4GW", "IsolationGroups.ini")
+
+
+def _ensure_window_ini_key() -> str:
+    """Account-scoped key so each account remembers this window's own position/size.
+
+    Returns "" until the account email is ready (pre-login); callers fall back to
+    the window name so behaviour is unchanged until login, then it binds per-account.
+    The isolation-group DATA stays in the global IsolationGroups.ini above.
+    """
+    global _window_ini_key
+    if _window_ini_key:
+        return _window_ini_key
+    _window_ini_key = IniManager().ensure_key("Coding/Debug/Py4GW", "SharedMemIsolationManager.ini")
+    return _window_ini_key
 
 
 def _load_groups(force: bool = False):
@@ -218,7 +233,8 @@ def draw():
         PyImGui.set_next_window_collapsed(True, 0)
         _first_draw = False
 
-    if ImGui.Begin(MODULE_NAME, MODULE_NAME, flags=PyImGui.WindowFlags.AlwaysAutoResize):
+    win_key = _ensure_window_ini_key() or MODULE_NAME
+    if ImGui.Begin(win_key, MODULE_NAME, flags=PyImGui.WindowFlags.AlwaysAutoResize):
         try:
             if _last_error:
                 PyImGui.text_colored(f"Error: {_last_error[:200]}", (1.0, 0.3, 0.3, 1.0))
@@ -318,7 +334,7 @@ def draw():
             _last_error = traceback.format_exc()
             PyImGui.text_colored(f"Draw error: {_last_error[:200]}", (1.0, 0.3, 0.3, 1.0))
 
-    ImGui.End(MODULE_NAME)
+    ImGui.End(win_key)
 
 
 def main():

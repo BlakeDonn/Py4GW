@@ -1,0 +1,55 @@
+diff --git a/Py4GWCoreLib/routines_src/behaviourtrees_src/botting_movement.py b/Py4GWCoreLib/routines_src/behaviourtrees_src/botting_movement.py
+index 4fb3a4c4..e0037a9d 100644
+--- a/Py4GWCoreLib/routines_src/behaviourtrees_src/botting_movement.py
++++ b/Py4GWCoreLib/routines_src/behaviourtrees_src/botting_movement.py
+@@ -143,7 +143,20 @@ def add_travel_state(
+     name: str = "Travel",
+ ) -> None:
+     def _travel():
+-        if leave_party:
++        should_leave = leave_party
++        if should_leave:
++            # Multibox guard: in a party with 2+ human players the leader's
++            # map-travel carries the whole party, so LeaveParty would disband
++            # the group. Only leave when solo (single account), where it's a
++            # harmless no-op. Skip-on-error favors keeping the party intact.
++            try:
++                from Py4GWCoreLib import Party
++
++                if int(Party.GetPlayerCount() or 1) > 1:
++                    should_leave = False
++            except Exception:
++                should_leave = False
++        if should_leave:
+             bot.Party.LeaveParty()
+         yield from bot.Map._coro_travel(
+             target_map_id=int(target_map_id or 0),
+diff --git a/Sources/modular_data/prebuilt/modular_nightfall.py b/Sources/modular_data/prebuilt/modular_nightfall.py
+index 0b471749..11767635 100644
+--- a/Sources/modular_data/prebuilt/modular_nightfall.py
++++ b/Sources/modular_data/prebuilt/modular_nightfall.py
+@@ -120,7 +120,10 @@ class NightfallCampaignOptions:
+ def _nightfall_load_party_overrides(team_selection: str) -> dict:
+     mode = str(team_selection or "priority").strip().lower()
+     if mode == "exact":
+-        return {"team_mode": "exact", "fill_with_henchmen": False}
++        # required_hero:[] wipes any mission-pinned hero (e.g. Dunkoro) so the empty
++        # exact team hits load_party's "no heroes resolved -> skip" path (no KickAllHeroes,
++        # no hero added). Keeps a 2-player multibox party intact with zero heroes.
++        return {"team_mode": "exact", "fill_with_henchmen": False, "required_hero": []}
+     if mode == "henchman":
+         return {"team_mode": "henchman", "fill_with_henchmen": True}
+     # priority (default): use priority list first, then fill missing slots with henchmen.
+diff --git a/Widgets/Automation/modularbot/Nightfall_campaign.py b/Widgets/Automation/modularbot/Nightfall_campaign.py
+index 1385b62e..5427ce80 100644
+--- a/Widgets/Automation/modularbot/Nightfall_campaign.py
++++ b/Widgets/Automation/modularbot/Nightfall_campaign.py
+@@ -44,7 +44,7 @@ class Config:
+         return NightfallCampaignOptions(
+             start_phase_index=int(self.start_phase_index),
+             loop=bool(self.loop),
+-            team_selection="priority",
++            team_selection="exact",
+             debug_logging=bool(self.debug_logging),
+         )
+ 
