@@ -442,9 +442,11 @@ def _cooldown_tree():
 
 def _get_steps():
     # Named planner steps + repeat=True. SetNamedPlannerSteps auto-attaches the built-in
-    # PartyWipeRecoveryService: on a death/wipe (a solo death == a party wipe) it returns to the
-    # outpost and restarts the planner from the first step ("Lap Start"). THAT is the death-stuck fix:
-    # without it, a death left a movement node paused forever (Move pauses, never aborts, on player-dead).
+    # PartyWipeRecoveryService, but we SUPPRESS it (see _death_recovery_service) because it restarts
+    # from the step the player DIED on, which then hangs in the outpost. Our own Death Recovery service
+    # gets us home (return-to-outpost or shrine-res travel) and restarts cleanly from the first step
+    # ("Lap Start"). Naming the steps is what makes that restart-by-name possible; it also matters
+    # because a Move node only PAUSES (never aborts) on player-dead, so a death needs an explicit rescue.
     return [
         ("Lap Start", _lap_start_tree),
         ("Setup", _setup_tree),
@@ -480,42 +482,77 @@ def _speed_buff_service():
 
 
 def _death_recovery_service():
-    # Our own death recovery. The built-in PartyWipeRecoveryService restarts from the step the player
-    # DIED on (current_step_name) -- e.g. "Run To Chest" -- which then hangs in the outpost. We instead
-    # trigger on Player.IsDead (reliable for a solo party), return to outpost, and restart cleanly from
-    # "Lap Start". Every stage is written to the flight log so a failed recovery is diagnosable.
-    state = {"dead_since_ms": 0.0, "last_return_ms": 0.0, "active": False, "returns": 0}
+    # Our own death recovery. It must cover BOTH ways a death ends in this farm:
+    #   1. A true party-defeat (whole party dead, "Return to Outpost" available) -> Party.ReturnToOutpost().
+    #   2. A solo death that the area RESURRECTS at a resurrection shrine -- which is what Ice Cliff Chasms
+    #      actually does (LIVE 2026-06-22): the player comes back ALIVE deep in the explorable. There is no
+    #      "defeat", so ReturnToOutpost is a no-op; the only way home is to TRAVEL (Map.Travel -- the same
+    #      call Setup's TravelToOutpost uses under the hood).
+    # THE BUG this fixes: the old version stood down the instant the player stopped being dead
+    # (IsDead -> False). On a shrine res that fired immediately, leaving the bot alive at the shrine,
+    # stuck ("sitting at the res shrine after dying"). FIX: once recovery is armed, stay active until we
+    # are ACTUALLY back in the outpost -- a resurrection does not cancel recovery, it just switches the
+    # escape action from ReturnToOutpost (still dead) to Travel (alive again). Then restart the planner
+    # cleanly from "Lap Start". Every stage is logged so a failed recovery stays diagnosable.
+    # (We also suppress the built-in PartyWipeRecoveryService, which restarts from the died-on step and
+    # then hangs in the outpost.)
+    state = {"dead_since_ms": 0.0, "last_action_ms": 0.0, "active": False,
+             "returns": 0, "was_dead": False, "outpost_id": None}
 
     def _tick(node):
         node.blackboard["party_wipe_recovery_suppressed"] = True  # we own death recovery
         try:
             if not Routines.Checks.Map.MapValid():
                 return BehaviorTree.NodeState.RUNNING
+            if state["outpost_id"] is None:
+                try:
+                    state["outpost_id"] = int(outpost_name_to_id["Boreal Station"])
+                except Exception:
+                    state["outpost_id"] = 0
             now = time.monotonic() * 1000.0
             if Routines.Checks.Map.IsOutpost():
                 if state["active"]:
                     _event("recovery_done", returns=state["returns"],
-                           msg=f"Back in outpost after {state['returns']} return attempt(s); restarting lap")
+                           msg=f"Back in outpost after {state['returns']} attempt(s); restarting lap")
                     node.blackboard["restart_step_name_request"] = "Lap Start"
-                    state.update({"active": False, "dead_since_ms": 0.0, "returns": 0})
+                    state.update({"active": False, "dead_since_ms": 0.0, "returns": 0, "was_dead": False})
                 return BehaviorTree.NodeState.RUNNING
-            # in an explorable
-            if not Routines.Checks.Player.IsDead():
-                state["dead_since_ms"] = 0.0
-                return BehaviorTree.NodeState.RUNNING
-            if state["dead_since_ms"] == 0.0:
-                state["dead_since_ms"] = now
-                return BehaviorTree.NodeState.RUNNING
-            if now - state["dead_since_ms"] < 3000:
-                return BehaviorTree.NodeState.RUNNING  # let a res scroll / delayed res resolve first
+            # --- in an explorable ---
+            dead = bool(Routines.Checks.Player.IsDead())
             if not state["active"]:
+                # Not recovering yet: arm only on a confirmed death that has had 3s to settle (lets a
+                # res scroll / instant shrine-res resolve before we abandon the lap).
+                if not dead:
+                    state["dead_since_ms"] = 0.0
+                    return BehaviorTree.NodeState.RUNNING
+                if state["dead_since_ms"] == 0.0:
+                    state["dead_since_ms"] = now
+                    return BehaviorTree.NodeState.RUNNING
+                if now - state["dead_since_ms"] < 3000:
+                    return BehaviorTree.NodeState.RUNNING
                 state["active"] = True
-                _event("recovery", msg="Dead in explorable -> returning to outpost")
-            if now - state["last_return_ms"] >= 2500:
-                state["last_return_ms"] = now
+                state["was_dead"] = True
+                _event("recovery", msg="Died in explorable -> heading back to outpost")
+            # Recovery is ACTIVE and we are still out in the explorable. Drive home every ~2.5s until
+            # IsOutpost. A shrine resurrection (dead -> False) must NOT stand us down; it just means we
+            # switch from ReturnToOutpost to Travel -- and we fire that travel immediately, not after a
+            # full interval, so we leave before re-aggroing and dying again.
+            if state["was_dead"] and not dead:
+                state["last_action_ms"] = 0.0  # just resurrected -> travel home this tick
+            state["was_dead"] = dead
+            if now - state["last_action_ms"] >= 2500:
+                state["last_action_ms"] = now
                 state["returns"] += 1
-                GLOBAL_CACHE.Party.ReturnToOutpost()
-                _event("recovery_attempt", to_console=False, attempt=state["returns"])
+                if dead:
+                    GLOBAL_CACHE.Party.ReturnToOutpost()  # true defeat: accept the return-to-outpost
+                    action = "return_to_outpost"
+                elif state["outpost_id"] > 0:
+                    Map.Travel(state["outpost_id"])  # resurrected at a shrine: travel home
+                    action = "travel"
+                else:
+                    action = "no_outpost_id"
+                _event("recovery_attempt", to_console=False,
+                       attempt=state["returns"], action=action, dead=dead)
             return BehaviorTree.NodeState.RUNNING
         except Exception:
             return BehaviorTree.NodeState.RUNNING
@@ -573,7 +610,7 @@ def _draw_window():
 
 
 def _poll_death():
-    # Edge-detect death for the flight log; the PartyWipeRecoveryService does the actual recovery.
+    # Edge-detect death for the flight log; the Death Recovery service does the actual recovery.
     global _was_dead
     try:
         if not (bot and bot.IsStarted() and Routines.Checks.Map.MapValid()):
@@ -585,7 +622,7 @@ def _poll_death():
                 px, py = Player.GetXY()
             except Exception:
                 px, py = 0.0, 0.0
-            _event("death", msg="Player died - wipe recovery will return to outpost and restart the lap",
+            _event("death", msg="Player died - Death Recovery will head back to outpost and restart the lap",
                    x=round(px, 1), y=round(py, 1))
         _was_dead = dead
     except Exception:

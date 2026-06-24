@@ -3377,6 +3377,50 @@
         }
       }
     },
+    "enc:\\\\x1216\\\\x841F\\\\x4A6A": {
+      "encoded_names": [
+        "\\\\x1216\\\\x841F\\\\x4A6A"
+      ],
+      "inferred_primary": "Monk",
+      "inferred_secondary": "",
+      "model_ids": [
+        2250
+      ],
+      "observed_maps": {
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
+        }
+      },
+      "observed_skills": {
+        "246": {
+          "id": 246,
+          "name": "Divine Intervention",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "267": {
+          "id": 267,
+          "name": "Judge's Insight",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "299": {
+          "id": 299,
+          "name": "Shielding Hands",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "303": {
+          "id": 303,
+          "name": "Convert Hexes",
+          "profession": "Monk",
+          "profession_id": 3
+        }
+      }
+    },
     "enc:\\\\x1217\\\\x81E3\\\\x9199\\\\x58F8": {
       "encoded_names": [
         "\\\\x1217\\\\x81E3\\\\x9199\\\\x58F8"
@@ -3437,6 +3481,12 @@
           "instance_type": "Explorable",
           "name": "Ice Caves of Sorrow outpost"
         },
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
+        },
         "558": {
           "base_id": 558,
           "id": 558,
@@ -3462,6 +3512,18 @@
           "name": "Dismember",
           "profession": "Warrior",
           "profession_id": 1
+        },
+        "382": {
+          "id": 382,
+          "name": "Sever Artery",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "384": {
+          "id": 384,
+          "name": "Gash",
+          "profession": "Warrior",
+          "profession_id": 1
         }
       }
     },
@@ -3475,6 +3537,12 @@
         2259
       ],
       "observed_maps": {
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
+        },
         "558": {
           "base_id": 558,
           "id": 558,
@@ -3486,6 +3554,12 @@
         "392": {
           "id": 392,
           "name": "Pin Down",
+          "profession": "Ranger",
+          "profession_id": 2
+        },
+        "426": {
+          "id": 426,
+          "name": "Savage Shot",
           "profession": "Ranger",
           "profession_id": 2
         },
@@ -4191,6 +4265,82 @@
         "405": {
           "id": 405,
           "name": "Oath Shot",
+          "profession": "Ranger",
+          "profession_id": 2
+        }
+      }
+    },
+    "enc:\\\\x129B\\\\xFEDB\\\\x9FCC\\\\x6018": {
+      "encoded_names": [
+        "\\\\x129B\\\\xFEDB\\\\x9FCC\\\\x6018"
+      ],
+      "inferred_primary": "Elementalist",
+      "inferred_secondary": "",
+      "model_ids": [
+        2354
+      ],
+      "observed_maps": {
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
+        }
+      },
+      "observed_skills": {
+        "163": {
+          "id": 163,
+          "name": "Whirlwind",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "169": {
+          "id": 169,
+          "name": "Earth Attunement",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "171": {
+          "id": 171,
+          "name": "Stoning",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "174": {
+          "id": 174,
+          "name": "Aftershock",
+          "profession": "Elementalist",
+          "profession_id": 6
+        }
+      }
+    },
+    "enc:\\\\x12A4\\\\x91DE\\\\xA2E5\\\\x4108": {
+      "encoded_names": [
+        "\\\\x12A4\\\\x91DE\\\\xA2E5\\\\x4108"
+      ],
+      "inferred_primary": "Ranger",
+      "inferred_secondary": "Warrior",
+      "model_ids": [
+        2364
+      ],
+      "observed_maps": {
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
+        }
+      },
+      "observed_skills": {
+        "322": {
+          "id": 322,
+          "name": "Power Attack",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "446": {
+          "id": 446,
+          "name": "Troll Unguent",
           "profession": "Ranger",
           "profession_id": 2
         }
@@ -17206,7 +17356,8 @@
         4073,
         4076,
         4081,
-        4096
+        4096,
+        3999
       ],
       "observed_maps": {
         "196": {
@@ -17349,6 +17500,12 @@
         3944
       ],
       "observed_maps": {
+        "196": {
+          "base_id": 196,
+          "id": 196,
+          "instance_type": "Explorable",
+          "name": "Jaya Bluffs"
+        },
         "237": {
           "base_id": 237,
           "id": 237,
@@ -24803,6 +24960,44 @@
       },
       "observed_skills": {}
     },
+    "enc:\\\\x4796\\\\x872A\\\\xF68D\\\\x0F5B": {
+      "encoded_names": [
+        "\\\\x4796\\\\x872A\\\\xF68D\\\\x0F5B"
+      ],
+      "inferred_primary": "Monk",
+      "inferred_secondary": "",
+      "model_ids": [
+        4011
+      ],
+      "observed_maps": {
+        "246": {
+          "base_id": 246,
+          "id": 246,
+          "instance_type": "Explorable",
+          "name": "Zen Daijun (explorable area)"
+        }
+      },
+      "observed_skills": {
+        "1269": {
+          "id": 1269,
+          "name": "Signet of Rage",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "272": {
+          "id": 272,
+          "name": "Balthazar's Aura",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "307": {
+          "id": 307,
+          "name": "Reversal of Fortune",
+          "profession": "Monk",
+          "profession_id": 3
+        }
+      }
+    },
     "enc:\\\\x479F\\\\x8E79\\\\xB941\\\\x7658": {
       "encoded_names": [
         "\\\\x479F\\\\x8E79\\\\xB941\\\\x7658"
@@ -28090,6 +28285,12 @@
         }
       },
       "observed_skills": {
+        "1137": {
+          "id": 1137,
+          "name": "Yeti Smash",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
         "360": {
           "id": 360,
           "name": "Staggering Blow",
@@ -28119,6 +28320,12 @@
         "1211": {
           "id": 1211,
           "name": "Viper's Nest",
+          "profession": "Ranger",
+          "profession_id": 2
+        },
+        "469": {
+          "id": 469,
+          "name": "Primal Echoes",
           "profession": "Ranger",
           "profession_id": 2
         },
@@ -28875,6 +29082,56 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x08C0\\\\xC257\\\\x935A\\\\x31E5": {
+      "encoded_names": [
+        "\\\\x8101\\\\x08C0\\\\xC257\\\\x935A\\\\x31E5"
+      ],
+      "inferred_primary": "Mesmer",
+      "inferred_secondary": "Assassin",
+      "model_ids": [
+        5085
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1350": {
+          "id": 1350,
+          "name": "Simple Thievery",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "49": {
+          "id": 49,
+          "name": "Mind Wrack",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "66": {
+          "id": 66,
+          "name": "Spirit Shackles",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "786": {
+          "id": 786,
+          "name": "Iron Palm",
+          "profession": "Assassin",
+          "profession_id": 7
+        },
+        "80": {
+          "id": 80,
+          "name": "Energy Tap",
+          "profession": "Mesmer",
+          "profession_id": 5
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x08C1\\\\xCFAE\\\\xEEDE\\\\x0468": {
       "encoded_names": [
         "\\\\x8101\\\\x08C1\\\\xCFAE\\\\xEEDE\\\\x0468"
@@ -28890,6 +29147,12 @@
           "id": 377,
           "instance_type": "Explorable",
           "name": "Badhok Caverns"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {
@@ -28905,6 +29168,12 @@
           "profession": "None",
           "profession_id": 0
         },
+        "808": {
+          "id": 808,
+          "name": "Reaper's Mark",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
         "840": {
           "id": 840,
           "name": "Poisoned Heart",
@@ -28916,6 +29185,44 @@
           "name": "Envenom Enchantments",
           "profession": "Necromancer",
           "profession_id": 4
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x08C2\\\\xA27F\\\\x212B": {
+      "encoded_names": [
+        "\\\\x8101\\\\x08C2\\\\xA27F\\\\x212B"
+      ],
+      "inferred_primary": "Elementalist",
+      "inferred_secondary": "",
+      "model_ids": [
+        5087
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "164": {
+          "id": 164,
+          "name": "Elemental Attunement",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "191": {
+          "id": 191,
+          "name": "Immolate",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "846": {
+          "id": 846,
+          "name": "Steam",
+          "profession": "Elementalist",
+          "profession_id": 6
         }
       }
     },
@@ -28972,9 +29279,21 @@
           "id": 375,
           "instance_type": "Explorable",
           "name": "Barbarous Shore"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {
+        "1395": {
+          "id": 1395,
+          "name": "Balthazar's Pendulum",
+          "profession": "Monk",
+          "profession_id": 3
+        },
         "1400": {
           "id": 1400,
           "name": "Reversal of Damage",
@@ -28998,6 +29317,56 @@
           "name": "Smite Hex",
           "profession": "Monk",
           "profession_id": 3
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x08C6\\\\x9EB5\\\\x8938\\\\x5373": {
+      "encoded_names": [
+        "\\\\x8101\\\\x08C6\\\\x9EB5\\\\x8938\\\\x5373"
+      ],
+      "inferred_primary": "Ranger",
+      "inferred_secondary": "None",
+      "model_ids": [
+        5092
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1433": {
+          "id": 1433,
+          "name": "Corsairs_Net",
+          "profession": "None",
+          "profession_id": 0
+        },
+        "1466": {
+          "id": 1466,
+          "name": "Burning Arrow",
+          "profession": "Ranger",
+          "profession_id": 2
+        },
+        "1472": {
+          "id": 1472,
+          "name": "Toxicity",
+          "profession": "Ranger",
+          "profession_id": 2
+        },
+        "394": {
+          "id": 394,
+          "name": "Power Shot",
+          "profession": "Ranger",
+          "profession_id": 2
+        },
+        "435": {
+          "id": 435,
+          "name": "Apply Poison",
+          "profession": "Ranger",
+          "profession_id": 2
         }
       }
     },
@@ -31715,6 +32084,44 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x1365\\\\xF815\\\\x3378": {
+      "encoded_names": [
+        "\\\\x8101\\\\x1365\\\\xF815\\\\x3378"
+      ],
+      "inferred_primary": "Necromancer",
+      "inferred_secondary": "",
+      "model_ids": [
+        2263
+      ],
+      "observed_maps": {
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
+        }
+      },
+      "observed_skills": {
+        "102": {
+          "id": 102,
+          "name": "Shadow Strike",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "109": {
+          "id": 109,
+          "name": "Life Siphon",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "110": {
+          "id": 110,
+          "name": "Unholy Feast",
+          "profession": "Necromancer",
+          "profession_id": 4
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x150A\\\\x9F66\\\\x3D24": {
       "encoded_names": [
         "\\\\x8101\\\\x150A\\\\x9F66\\\\x3D24"
@@ -33305,6 +33712,12 @@
           "profession": "None",
           "profession_id": 0
         },
+        "808": {
+          "id": 808,
+          "name": "Reaper's Mark",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
         "840": {
           "id": 840,
           "name": "Poisoned Heart",
@@ -33354,6 +33767,12 @@
           "id": 430,
           "instance_type": "Explorable",
           "name": "Plains of Jarin"
+        },
+        "432": {
+          "base_id": 432,
+          "id": 432,
+          "instance_type": "Explorable",
+          "name": "Cliffs of Dohjok"
         }
       },
       "observed_skills": {}
@@ -33368,6 +33787,12 @@
         5115
       ],
       "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        },
         "693": {
           "base_id": 693,
           "id": 693,
@@ -33394,12 +33819,18 @@
       "encoded_names": [
         "\\\\x8101\\\\x1C82\\\\xC173\\\\x7C8F"
       ],
-      "inferred_primary": "None",
-      "inferred_secondary": "Ranger",
+      "inferred_primary": "Ranger",
+      "inferred_secondary": "None",
       "model_ids": [
         5116
       ],
       "observed_maps": {
+        "432": {
+          "base_id": 432,
+          "id": 432,
+          "instance_type": "Explorable",
+          "name": "Cliffs of Dohjok"
+        },
         "693": {
           "base_id": 693,
           "id": 693,
@@ -33413,6 +33844,12 @@
           "name": "Corsairs_Net",
           "profession": "None",
           "profession_id": 0
+        },
+        "1466": {
+          "id": 1466,
+          "name": "Burning Arrow",
+          "profession": "Ranger",
+          "profession_id": 2
         },
         "394": {
           "id": 394,
@@ -33457,6 +33894,12 @@
           "name": "Reap Impurities",
           "profession": "Dervish",
           "profession_id": 10
+        },
+        "1759": {
+          "id": 1759,
+          "name": "Vow of Strength",
+          "profession": "Dervish",
+          "profession_id": 10
         }
       }
     },
@@ -33464,8 +33907,8 @@
       "encoded_names": [
         "\\\\x8101\\\\x1C84\\\\x9767\\\\xF481\\\\x09E4"
       ],
-      "inferred_primary": "None",
-      "inferred_secondary": "Paragon",
+      "inferred_primary": "Paragon",
+      "inferred_secondary": "None",
       "model_ids": [
         5118
       ],
@@ -33493,6 +33936,12 @@
         "1549": {
           "id": 1549,
           "name": "Harrier's Toss",
+          "profession": "Paragon",
+          "profession_id": 9
+        },
+        "1554": {
+          "id": 1554,
+          "name": "Crippling Anthem",
           "profession": "Paragon",
           "profession_id": 9
         }
@@ -34552,6 +35001,56 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x2105\\\\x9CB4\\\\x8204\\\\x7CA8": {
+      "encoded_names": [
+        "\\\\x8101\\\\x2105\\\\x9CB4\\\\x8204\\\\x7CA8"
+      ],
+      "inferred_primary": "Monk",
+      "inferred_secondary": "",
+      "model_ids": [
+        4405
+      ],
+      "observed_maps": {
+        "432": {
+          "base_id": 432,
+          "id": 432,
+          "instance_type": "Explorable",
+          "name": "Cliffs of Dohjok"
+        }
+      },
+      "observed_skills": {
+        "1400": {
+          "id": 1400,
+          "name": "Reversal of Damage",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "1401": {
+          "id": 1401,
+          "name": "Mending Touch",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "1689": {
+          "id": 1689,
+          "name": "Signet of Mystic Wrath",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "1690": {
+          "id": 1690,
+          "name": "Signet of Removal",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "271": {
+          "id": 271,
+          "name": "Zealot's Fire",
+          "profession": "Monk",
+          "profession_id": 3
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x2108\\\\xE960\\\\xC189\\\\x03CD": {
       "encoded_names": [
         "\\\\x8101\\\\x2108\\\\xE960\\\\xC189\\\\x03CD"
@@ -34622,6 +35121,56 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x210B\\\\x95DD\\\\xBECE\\\\x1830": {
+      "encoded_names": [
+        "\\\\x8101\\\\x210B\\\\x95DD\\\\xBECE\\\\x1830"
+      ],
+      "inferred_primary": "Necromancer",
+      "inferred_secondary": "",
+      "model_ids": [
+        4427
+      ],
+      "observed_maps": {
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "106": {
+          "id": 106,
+          "name": "Rotting Flesh",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "155": {
+          "id": 155,
+          "name": "Vile Touch",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "86": {
+          "id": 86,
+          "name": "Grenth's Balance",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "92": {
+          "id": 92,
+          "name": "Well of Blood",
+          "profession": "Necromancer",
+          "profession_id": 4
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x210C\\\\x95BE\\\\x3A6E": {
       "encoded_names": [
         "\\\\x8101\\\\x210C\\\\x95BE\\\\x3A6E"
@@ -34637,12 +35186,30 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {
         "1403": {
           "id": 1403,
           "name": "Agonizing Chop",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "1696": {
+          "id": 1696,
+          "name": "Decapitate",
           "profession": "Warrior",
           "profession_id": 1
         },
@@ -34669,6 +35236,12 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {
@@ -34689,6 +35262,62 @@
           "name": "Chilling Victory",
           "profession": "Dervish",
           "profession_id": 10
+        },
+        "1756": {
+          "id": 1756,
+          "name": "Grenth's Grasp",
+          "profession": "Dervish",
+          "profession_id": 10
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x210E\\\\xE974\\\\xB43C\\\\x1A4F": {
+      "encoded_names": [
+        "\\\\x8101\\\\x210E\\\\xE974\\\\xB43C\\\\x1A4F"
+      ],
+      "inferred_primary": "Elementalist",
+      "inferred_secondary": "",
+      "model_ids": [
+        4430
+      ],
+      "observed_maps": {
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1382": {
+          "id": 1382,
+          "name": "Freezing Gust",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "211": {
+          "id": 211,
+          "name": "Ice Spikes",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "214": {
+          "id": 214,
+          "name": "Ice Spear",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "939": {
+          "id": 939,
+          "name": "Icy Shackles",
+          "profession": "Elementalist",
+          "profession_id": 6
         }
       }
     },
@@ -34723,6 +35352,44 @@
       },
       "observed_skills": {}
     },
+    "enc:\\\\x8101\\\\x2111\\\\x9100\\\\x49AE": {
+      "encoded_names": [
+        "\\\\x8101\\\\x2111\\\\x9100\\\\x49AE"
+      ],
+      "inferred_primary": "Monk",
+      "inferred_secondary": "",
+      "model_ids": [
+        4435
+      ],
+      "observed_maps": {
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        }
+      },
+      "observed_skills": {
+        "1397": {
+          "id": 1397,
+          "name": "Light of Deliverance",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "281": {
+          "id": 281,
+          "name": "Orison of Healing",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "293": {
+          "id": 293,
+          "name": "Signet of Devotion",
+          "profession": "Monk",
+          "profession_id": 3
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x2112\\\\xAE1A\\\\xA228\\\\x5B85": {
       "encoded_names": [
         "\\\\x8101\\\\x2112\\\\xAE1A\\\\xA228\\\\x5B85"
@@ -34738,12 +35405,24 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
         }
       },
       "observed_skills": {
         "322": {
           "id": 322,
           "name": "Power Attack",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "335": {
+          "id": 335,
+          "name": "Cleave",
           "profession": "Warrior",
           "profession_id": 1
         },
@@ -34776,12 +35455,30 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {
         "1369": {
           "id": 1369,
           "name": "Lightning Bolt",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "205": {
+          "id": 205,
+          "name": "Lightning Surge",
           "profession": "Elementalist",
           "profession_id": 6
         },
@@ -34814,12 +35511,30 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {
         "31": {
           "id": 31,
           "name": "Conjure Phantasm",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "54": {
+          "id": 54,
+          "name": "Crippling Anguish",
           "profession": "Mesmer",
           "profession_id": 5
         },
@@ -35297,6 +36012,25 @@
           "id": 430,
           "instance_type": "Explorable",
           "name": "Plains of Jarin"
+        }
+      },
+      "observed_skills": {}
+    },
+    "enc:\\\\x8101\\\\x3855\\\\xE2C4\\\\xB01C\\\\x370B": {
+      "encoded_names": [
+        "\\\\x8101\\\\x3855\\\\xE2C4\\\\xB01C\\\\x370B"
+      ],
+      "inferred_primary": "",
+      "inferred_secondary": "",
+      "model_ids": [
+        4895
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {}
@@ -37215,6 +37949,12 @@
         }
       },
       "observed_skills": {
+        "1393": {
+          "id": 1393,
+          "name": "Healer's Boon",
+          "profession": "Monk",
+          "profession_id": 3
+        },
         "281": {
           "id": 281,
           "name": "Orison of Healing",
@@ -37276,6 +38016,12 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
         }
       },
       "observed_skills": {
@@ -37314,9 +38060,21 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
         }
       },
       "observed_skills": {
+        "1548": {
+          "id": 1548,
+          "name": "Cruel Spear",
+          "profession": "Paragon",
+          "profession_id": 9
+        },
         "1601": {
           "id": 1601,
           "name": "Vicious Attack",
@@ -37526,6 +38284,12 @@
         }
       },
       "observed_skills": {
+        "1696": {
+          "id": 1696,
+          "name": "Decapitate",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
         "337": {
           "id": 337,
           "name": "Dismember",
@@ -37586,6 +38350,12 @@
         "1493": {
           "id": 1493,
           "name": "Grenth's Fingers",
+          "profession": "Dervish",
+          "profession_id": 10
+        },
+        "1756": {
+          "id": 1756,
+          "name": "Grenth's Grasp",
           "profession": "Dervish",
           "profession_id": 10
         }
@@ -37774,6 +38544,50 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x46CA\\\\x855F\\\\x9680\\\\x6FE8": {
+      "encoded_names": [
+        "\\\\x8101\\\\x46CA\\\\x855F\\\\x9680\\\\x6FE8"
+      ],
+      "inferred_primary": "Necromancer",
+      "inferred_secondary": "None",
+      "model_ids": [
+        5071
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "129": {
+          "id": 129,
+          "name": "Defile Flesh",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "1433": {
+          "id": 1433,
+          "name": "Corsairs_Net",
+          "profession": "None",
+          "profession_id": 0
+        },
+        "840": {
+          "id": 840,
+          "name": "Poisoned Heart",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "936": {
+          "id": 936,
+          "name": "Envenom Enchantments",
+          "profession": "Necromancer",
+          "profession_id": 4
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x46CC\\\\xFF84\\\\xE7D6\\\\x4273": {
       "encoded_names": [
         "\\\\x8101\\\\x46CC\\\\xFF84\\\\xE7D6\\\\x4273"
@@ -37800,6 +38614,144 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x46CD\\\\xF56D\\\\x9E23\\\\x6A40": {
+      "encoded_names": [
+        "\\\\x8101\\\\x46CD\\\\xF56D\\\\x9E23\\\\x6A40"
+      ],
+      "inferred_primary": "Mesmer",
+      "inferred_secondary": "",
+      "model_ids": [
+        5103
+      ],
+      "observed_maps": {
+        "432": {
+          "base_id": 432,
+          "id": 432,
+          "instance_type": "Explorable",
+          "name": "Cliffs of Dohjok"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1335": {
+          "id": 1335,
+          "name": "Wastrel's Demise",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "1350": {
+          "id": 1350,
+          "name": "Simple Thievery",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "80": {
+          "id": 80,
+          "name": "Energy Tap",
+          "profession": "Mesmer",
+          "profession_id": 5
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x46CE\\\\x84D5\\\\xE419\\\\x6BF6": {
+      "encoded_names": [
+        "\\\\x8101\\\\x46CE\\\\x84D5\\\\xE419\\\\x6BF6"
+      ],
+      "inferred_primary": "Necromancer",
+      "inferred_secondary": "None",
+      "model_ids": [
+        5104
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "129": {
+          "id": 129,
+          "name": "Defile Flesh",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "1433": {
+          "id": 1433,
+          "name": "Corsairs_Net",
+          "profession": "None",
+          "profession_id": 0
+        },
+        "808": {
+          "id": 808,
+          "name": "Reaper's Mark",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "840": {
+          "id": 840,
+          "name": "Poisoned Heart",
+          "profession": "Necromancer",
+          "profession_id": 4
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x46CF\\\\x89BA\\\\x918D\\\\x2373": {
+      "encoded_names": [
+        "\\\\x8101\\\\x46CF\\\\x89BA\\\\x918D\\\\x2373"
+      ],
+      "inferred_primary": "Elementalist",
+      "inferred_secondary": "",
+      "model_ids": [
+        5105
+      ],
+      "observed_maps": {
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "164": {
+          "id": 164,
+          "name": "Elemental Attunement",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "204": {
+          "id": 204,
+          "name": "Rust",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "846": {
+          "id": 846,
+          "name": "Steam",
+          "profession": "Elementalist",
+          "profession_id": 6
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x46D0\\\\xEC0A\\\\x942A\\\\x041A": {
       "encoded_names": [
         "\\\\x8101\\\\x46D0\\\\xEC0A\\\\x942A\\\\x041A"
@@ -37818,6 +38770,56 @@
         }
       },
       "observed_skills": {}
+    },
+    "enc:\\\\x8101\\\\x46D2\\\\xFF8A\\\\xEAD3\\\\x29A8": {
+      "encoded_names": [
+        "\\\\x8101\\\\x46D2\\\\xFF8A\\\\xEAD3\\\\x29A8"
+      ],
+      "inferred_primary": "Monk",
+      "inferred_secondary": "",
+      "model_ids": [
+        5106
+      ],
+      "observed_maps": {
+        "432": {
+          "base_id": 432,
+          "id": 432,
+          "instance_type": "Explorable",
+          "name": "Cliffs of Dohjok"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1395": {
+          "id": 1395,
+          "name": "Balthazar's Pendulum",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "252": {
+          "id": 252,
+          "name": "Banish",
+          "profession": "Monk",
+          "profession_id": 3
+        },
+        "302": {
+          "id": 302,
+          "name": "Smite Hex",
+          "profession": "Monk",
+          "profession_id": 3
+        }
+      }
     },
     "enc:\\\\x8101\\\\x46D3\\\\xC879\\\\xBD02\\\\x7FCA": {
       "encoded_names": [
@@ -37843,6 +38845,50 @@
         }
       },
       "observed_skills": {}
+    },
+    "enc:\\\\x8101\\\\x46D4\\\\xF868\\\\xA9F8\\\\x7D41": {
+      "encoded_names": [
+        "\\\\x8101\\\\x46D4\\\\xF868\\\\xA9F8\\\\x7D41"
+      ],
+      "inferred_primary": "None",
+      "inferred_secondary": "Warrior",
+      "model_ids": [
+        5107
+      ],
+      "observed_maps": {
+        "432": {
+          "base_id": 432,
+          "id": 432,
+          "instance_type": "Explorable",
+          "name": "Cliffs of Dohjok"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1433": {
+          "id": 1433,
+          "name": "Corsairs_Net",
+          "profession": "None",
+          "profession_id": 0
+        },
+        "1693": {
+          "id": 1693,
+          "name": "Counterattack",
+          "profession": "Warrior",
+          "profession_id": 1
+        }
+      }
     },
     "enc:\\\\x8101\\\\x46D5\\\\xFD6E\\\\x90AC\\\\x034E": {
       "encoded_names": [
@@ -37879,6 +38925,18 @@
         5108
       ],
       "observed_maps": {
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        },
         "693": {
           "base_id": 693,
           "id": 693,
@@ -37892,6 +38950,12 @@
           "name": "Corsairs_Net",
           "profession": "None",
           "profession_id": 0
+        },
+        "1466": {
+          "id": 1466,
+          "name": "Burning Arrow",
+          "profession": "Ranger",
+          "profession_id": 2
         },
         "394": {
           "id": 394,
@@ -37932,6 +38996,25 @@
       },
       "observed_skills": {}
     },
+    "enc:\\\\x8101\\\\x46E1\\\\xCF17\\\\x91C5\\\\x1CD4": {
+      "encoded_names": [
+        "\\\\x8101\\\\x46E1\\\\xCF17\\\\x91C5\\\\x1CD4"
+      ],
+      "inferred_primary": "",
+      "inferred_secondary": "",
+      "model_ids": [
+        5109
+      ],
+      "observed_maps": {
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        }
+      },
+      "observed_skills": {}
+    },
     "enc:\\\\x8101\\\\x46E2\\\\x9C0C\\\\xA2CC\\\\x4592": {
       "encoded_names": [
         "\\\\x8101\\\\x46E2\\\\x9C0C\\\\xA2CC\\\\x4592"
@@ -37942,6 +39025,12 @@
         5110
       ],
       "observed_maps": {
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
         "693": {
           "base_id": 693,
           "id": 693,
@@ -38238,6 +39327,12 @@
           "instance_type": "Explorable",
           "name": "Barbarous Shore"
         },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        },
         "499": {
           "base_id": 499,
           "id": 499,
@@ -38514,6 +39609,25 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x479C\\\\xD355\\\\xE1C0\\\\x526E": {
+      "encoded_names": [
+        "\\\\x8101\\\\x479C\\\\xD355\\\\xE1C0\\\\x526E"
+      ],
+      "inferred_primary": "",
+      "inferred_secondary": "",
+      "model_ids": [
+        4378
+      ],
+      "observed_maps": {
+        "432": {
+          "base_id": 432,
+          "id": 432,
+          "instance_type": "Explorable",
+          "name": "Cliffs of Dohjok"
+        }
+      },
+      "observed_skills": {}
+    },
     "enc:\\\\x8101\\\\x47A2\\\\xA4A9\\\\xC09E\\\\x3F8F": {
       "encoded_names": [
         "\\\\x8101\\\\x47A2\\\\xA4A9\\\\xC09E\\\\x3F8F"
@@ -38591,6 +39705,38 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x47AD\\\\xD44D\\\\xE4FE\\\\x3B94": {
+      "encoded_names": [
+        "\\\\x8101\\\\x47AD\\\\xD44D\\\\xE4FE\\\\x3B94"
+      ],
+      "inferred_primary": "Warrior",
+      "inferred_secondary": "",
+      "model_ids": [
+        4392
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1403": {
+          "id": 1403,
+          "name": "Agonizing Chop",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "337": {
+          "id": 337,
+          "name": "Dismember",
+          "profession": "Warrior",
+          "profession_id": 1
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x491C\\\\xE2ED\\\\xCD02\\\\x2998": {
       "encoded_names": [
         "\\\\x8101\\\\x491C\\\\xE2ED\\\\xCD02\\\\x2998"
@@ -38658,6 +39804,18 @@
           "id": 430,
           "instance_type": "Explorable",
           "name": "Plains of Jarin"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
+        },
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
         }
       },
       "observed_skills": {
@@ -38690,9 +39848,21 @@
           "id": 481,
           "instance_type": "Explorable",
           "name": "Fahranur, The First City"
+        },
+        "486": {
+          "base_id": 486,
+          "id": 486,
+          "instance_type": "Explorable",
+          "name": "Issnur Isles"
         }
       },
       "observed_skills": {
+        "397": {
+          "id": 397,
+          "name": "Quick Shot",
+          "profession": "Ranger",
+          "profession_id": 2
+        },
         "403": {
           "id": 403,
           "name": "Called Shot",
@@ -40803,6 +41973,44 @@
       },
       "observed_skills": {}
     },
+    "enc:\\\\x8101\\\\x523B\\\\xA706\\\\xEA9C\\\\x7B37": {
+      "encoded_names": [
+        "\\\\x8101\\\\x523B\\\\xA706\\\\xEA9C\\\\x7B37"
+      ],
+      "inferred_primary": "Elementalist",
+      "inferred_secondary": "",
+      "model_ids": [
+        4380
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1374": {
+          "id": 1374,
+          "name": "Ebon Hawk",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "1375": {
+          "id": 1375,
+          "name": "Stoneflesh Aura",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "171": {
+          "id": 171,
+          "name": "Stoning",
+          "profession": "Elementalist",
+          "profession_id": 6
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x523C\\\\xD541\\\\xFFBF\\\\x3B6A": {
       "encoded_names": [
         "\\\\x8101\\\\x523C\\\\xD541\\\\xFFBF\\\\x3B6A"
@@ -40821,6 +42029,50 @@
         }
       },
       "observed_skills": {}
+    },
+    "enc:\\\\x8101\\\\x523D\\\\xB395\\\\x811A\\\\x0560": {
+      "encoded_names": [
+        "\\\\x8101\\\\x523D\\\\xB395\\\\x811A\\\\x0560"
+      ],
+      "inferred_primary": "Necromancer",
+      "inferred_secondary": "",
+      "model_ids": [
+        4451
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "144": {
+          "id": 144,
+          "name": "Chilblains",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "145": {
+          "id": 145,
+          "name": "Signet of Agony",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "154": {
+          "id": 154,
+          "name": "Plague Touch",
+          "profession": "Necromancer",
+          "profession_id": 4
+        },
+        "862": {
+          "id": 862,
+          "name": "Ravenous Gaze",
+          "profession": "Necromancer",
+          "profession_id": 4
+        }
+      }
     },
     "enc:\\\\x8101\\\\x523F\\\\xEB9F\\\\xADF3\\\\x32FD": {
       "encoded_names": [
@@ -40845,6 +42097,88 @@
           "name": "Blood of the Aggressor",
           "profession": "Necromancer",
           "profession_id": 4
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x5240\\\\xC017\\\\xFDBE\\\\x4918": {
+      "encoded_names": [
+        "\\\\x8101\\\\x5240\\\\xC017\\\\xFDBE\\\\x4918"
+      ],
+      "inferred_primary": "Elementalist",
+      "inferred_secondary": "",
+      "model_ids": [
+        4452
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1373": {
+          "id": 1373,
+          "name": "Stone Sheath",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "1374": {
+          "id": 1374,
+          "name": "Ebon Hawk",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "1375": {
+          "id": 1375,
+          "name": "Stoneflesh Aura",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "171": {
+          "id": 171,
+          "name": "Stoning",
+          "profession": "Elementalist",
+          "profession_id": 6
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x5242\\\\xD7C2\\\\x83B8\\\\x44D6": {
+      "encoded_names": [
+        "\\\\x8101\\\\x5242\\\\xD7C2\\\\x83B8\\\\x44D6"
+      ],
+      "inferred_primary": "Warrior",
+      "inferred_secondary": "",
+      "model_ids": [
+        4453
+      ],
+      "observed_maps": {
+        "488": {
+          "base_id": 488,
+          "id": 488,
+          "instance_type": "Explorable",
+          "name": "Mehtani Keys"
+        }
+      },
+      "observed_skills": {
+        "1406": {
+          "id": 1406,
+          "name": "Headbutt",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "321": {
+          "id": 321,
+          "name": "Wild Blow",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "325": {
+          "id": 325,
+          "name": "Distracting Blow",
+          "profession": "Warrior",
+          "profession_id": 1
         }
       }
     },
@@ -43216,6 +44550,152 @@
         }
       }
     },
+    "enc:\\\\x8101\\\\x6333\\\\x9BC3\\\\x877B\\\\x383C": {
+      "encoded_names": [
+        "\\\\x8101\\\\x6333\\\\x9BC3\\\\x877B\\\\x383C"
+      ],
+      "inferred_primary": "Mesmer",
+      "inferred_secondary": "",
+      "model_ids": [
+        5466
+      ],
+      "observed_maps": {
+        "400": {
+          "base_id": 400,
+          "id": 400,
+          "instance_type": "Explorable",
+          "name": "Kaineng Center (Sunspears in Cantha)"
+        }
+      },
+      "observed_skills": {
+        "39": {
+          "id": 39,
+          "name": "Energy Surge",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "48": {
+          "id": 48,
+          "name": "Spirit of Failure",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "49": {
+          "id": 49,
+          "name": "Mind Wrack",
+          "profession": "Mesmer",
+          "profession_id": 5
+        },
+        "57": {
+          "id": 57,
+          "name": "Cry of Frustration",
+          "profession": "Mesmer",
+          "profession_id": 5
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x6334\\\\xF6BF\\\\xECD5\\\\x7FBD": {
+      "encoded_names": [
+        "\\\\x8101\\\\x6334\\\\xF6BF\\\\xECD5\\\\x7FBD"
+      ],
+      "inferred_primary": "Elementalist",
+      "inferred_secondary": "",
+      "model_ids": [
+        5467
+      ],
+      "observed_maps": {
+        "400": {
+          "base_id": 400,
+          "id": 400,
+          "instance_type": "Explorable",
+          "name": "Kaineng Center (Sunspears in Cantha)"
+        }
+      },
+      "observed_skills": {
+        "1091": {
+          "id": 1091,
+          "name": "Double Dragon",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "179": {
+          "id": 179,
+          "name": "Incendiary Bonds",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "192": {
+          "id": 192,
+          "name": "Meteor Shower",
+          "profession": "Elementalist",
+          "profession_id": 6
+        },
+        "197": {
+          "id": 197,
+          "name": "Fire Storm",
+          "profession": "Elementalist",
+          "profession_id": 6
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x6335\\\\xE94F\\\\xEEAA\\\\x45CD": {
+      "encoded_names": [
+        "\\\\x8101\\\\x6335\\\\xE94F\\\\xEEAA\\\\x45CD"
+      ],
+      "inferred_primary": "None",
+      "inferred_secondary": "",
+      "model_ids": [
+        5468
+      ],
+      "observed_maps": {
+        "400": {
+          "base_id": 400,
+          "id": 400,
+          "instance_type": "Explorable",
+          "name": "Kaineng Center (Sunspears in Cantha)"
+        }
+      },
+      "observed_skills": {
+        "1324": {
+          "id": 1324,
+          "name": "Torment_Slash",
+          "profession": "None",
+          "profession_id": 0
+        }
+      }
+    },
+    "enc:\\\\x8101\\\\x6336\\\\x95EC\\\\xD18B\\\\x53DC": {
+      "encoded_names": [
+        "\\\\x8101\\\\x6336\\\\x95EC\\\\xD18B\\\\x53DC"
+      ],
+      "inferred_primary": "Warrior",
+      "inferred_secondary": "",
+      "model_ids": [
+        5469
+      ],
+      "observed_maps": {
+        "400": {
+          "base_id": 400,
+          "id": 400,
+          "instance_type": "Explorable",
+          "name": "Kaineng Center (Sunspears in Cantha)"
+        }
+      },
+      "observed_skills": {
+        "338": {
+          "id": 338,
+          "name": "Eviscerate",
+          "profession": "Warrior",
+          "profession_id": 1
+        },
+        "340": {
+          "id": 340,
+          "name": "Disrupting Chop",
+          "profession": "Warrior",
+          "profession_id": 1
+        }
+      }
+    },
     "enc:\\\\x8101\\\\x6755\\\\xABA0\\\\xF852\\\\x7177": {
       "encoded_names": [
         "\\\\x8101\\\\x6755\\\\xABA0\\\\xF852\\\\x7177"
@@ -43281,6 +44761,12 @@
           "id": 241,
           "instance_type": "Explorable",
           "name": "The Undercity"
+        },
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
         }
       },
       "observed_skills": {
@@ -43307,6 +44793,12 @@
           "id": 241,
           "instance_type": "Explorable",
           "name": "The Undercity"
+        },
+        "471": {
+          "base_id": 471,
+          "id": 471,
+          "instance_type": "Explorable",
+          "name": "Bloodstone Fen (explorable area)"
         }
       },
       "observed_skills": {

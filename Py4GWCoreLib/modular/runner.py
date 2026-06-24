@@ -126,6 +126,96 @@ def _dead_target_clear_log(event: str, **fields: object) -> None:
         pass
 
 
+# --- res_rescue service (Frozen-Soil hero-res stall recovery) ----------------
+# Pure decision core lives in the umbrella scripts/ecto_bot (res_rescue.py +
+# frozen_soil.py, unit-tested offline); this file holds only the thin live
+# adapter + logger. Fork patch -- ledger in notes/py4gw/fork-patches.md.
+_RES_RESCUE_LOG_PATH = os.path.join(
+    "C:\\", "Users", "17274", "code", "py4gw", "fresh", "Logs", "modular_bot", "res_rescue.jsonl"
+)
+
+# Resurrection skill ids (mirrors HeroAI/resurrection_scroll.py _RES_SKILLS) --
+# used by the OFF-by-default cheap force-res path to find a hero's res slot.
+_RES_SKILL_SLOT_IDS = frozenset({2, 52, 58, 247, 509, 878, 894, 1180, 1264, 1778})
+
+
+def _res_rescue_log(event: str, **fields: object) -> None:
+    """Append one always-on JSON event line to res_rescue.jsonl.
+
+    Mirrors the sibling service loggers (guarded; flush every line so a hard
+    GW.exe crash keeps the last transition). Carries an ``account`` field so two
+    parallel clients don't interleave into one impossible stream (the logging
+    gap the rescue note called out).
+    """
+    try:
+        # Derive from modular_logs_root() so the line lands in the ACTIVE run's
+        # log dir (machine-independent + where the dashboard/logview ingests),
+        # falling back to the literal path if the import is unavailable.
+        try:
+            from .paths import modular_logs_root
+
+            log_dir = modular_logs_root()
+        except Exception:
+            log_dir = os.path.dirname(_RES_RESCUE_LOG_PATH)
+        path = os.path.join(log_dir, "res_rescue.jsonl")
+        record = {"t": time.strftime("%H:%M:%S"), "event": str(event)}
+        record.update(fields)
+        os.makedirs(log_dir, exist_ok=True)
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record) + "\n")
+            handle.flush()
+    except Exception:
+        pass
+
+
+def _ensure_scripts_on_path() -> None:
+    """Put the umbrella scripts/ dir on sys.path so the pure ecto_bot.* rescue
+    core imports from this fork file. Guarded + idempotent; mirrors the Modular
+    Tester widget's insert with the same hardcoded fallback."""
+    import sys
+
+    candidate = os.path.normpath(
+        os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts")
+    )
+    if not os.path.isdir(candidate):
+        candidate = r"C:\Users\17274\code\py4gw\scripts"
+    if os.path.isdir(candidate) and candidate not in sys.path:
+        sys.path.insert(0, candidate)
+
+
+def _safe_account_email() -> str:
+    try:
+        from Py4GWCoreLib.Player import Player
+
+        return str(Player.GetAccountEmail() or "")
+    except Exception:
+        return ""
+
+
+def _hero_slot_skill_id(bar: object, slot: int) -> int:
+    """Best-effort skill-id extraction from a hero skillbar entry (dict/obj/int).
+    The cheap force-res path is OFF by default; this stays defensive so an
+    unexpected skillbar shape no-ops instead of raising."""
+    try:
+        entry = bar[slot - 1]  # type: ignore[index]
+    except Exception:
+        return 0
+    if isinstance(entry, dict):
+        for key in ("id", "skill_id", "Id", "SkillID", "skill"):
+            value = entry.get(key)
+            if isinstance(value, int) and value:
+                return int(value)
+        return 0
+    for key in ("id", "skill_id", "Id"):
+        value = getattr(entry, key, None)
+        if isinstance(value, int) and value:
+            return int(value)
+    try:
+        return int(entry)  # type: ignore[arg-type]
+    except Exception:
+        return 0
+
+
 @dataclass(frozen=True)
 class RecipeSpec:
     kind: str
@@ -806,6 +896,18 @@ class BTRecipeRunner:
                     self._debug("Registered optional service: DeadTargetClearService.")
             except Exception as exc:
                 self._debug(f"DeadTargetClearService install skipped: {type(exc).__name__}: {exc}")
+
+            try:
+                res_rescue_cfg = services.get("res_rescue")
+                if isinstance(res_rescue_cfg, dict):
+                    log = bool(res_rescue_cfg.get("log"))
+                    self._botting_tree.AddServiceTree(
+                        "ResRescueService",
+                        self._build_res_rescue_service(res_rescue_cfg, log),
+                    )
+                    self._debug("Registered optional service: ResRescueService.")
+            except Exception as exc:
+                self._debug(f"ResRescueService install skipped: {type(exc).__name__}: {exc}")
         except Exception as exc:
             self._debug(f"Optional service install skipped: {type(exc).__name__}: {exc}")
 
@@ -1529,6 +1631,277 @@ class BTRecipeRunner:
         return BehaviorTree(
             BehaviorTree.ActionNode(
                 name="DeadTargetClearService",
+                action_fn=_tick,
+                aftercast_ms=0,
+            )
+        )
+
+    def _build_res_rescue_service(self, cfg: dict, log: bool) -> BehaviorTree:
+        """Perpetual service that resolves a Frozen-Soil-blocked resurrection stall.
+
+        Frozen Soil (cast by stationary Icy Stalagmites in Frostmaw's) stops res
+        ACTIVATION within the spirit's field, so a death there stalls the run
+        indefinitely (notes/py4gw/hero-res-stall-enemies-near.md). This service
+        detects res-blocking ENEMY spirits near a corpse and clears them:
+
+          * player DEAD  -> FlagAllHeroes onto the nearest blocker until it dies
+            (the proven path -- StuckRetreatService flags heroes while dead too),
+          * player ALIVE -> walk the player over and kill it (CallTarget + Move),
+          * no blocker, player dead, cheap path ENABLED -> force a hero res via
+            HeroUseSkill (OFF by default; unverified while the own player is dead).
+
+        It HOLDS the route by asserting the shared ``res_wait_active`` blackboard
+        flag HeroAI already honours (the ResWait hand-off) -- composing with or
+        superseding ResWaitService without coupling -- and NEVER writes
+        ``restart_step_name_request``. On bail (all heroes dead / timeout) it
+        releases and lets PartyWipe/DeathResync own recovery.
+
+        All decision logic is the unit-tested pure core (scripts/ecto_bot:
+        res_rescue.py + frozen_soil.py); this method is the thin live adapter.
+        Map-ready gated (zone-in native-read crash rule); the tick is wrapped
+        try/except -> RUNNING per the service contract.
+        """
+        # Pure decision core (umbrella scripts/). Guarded: a missing checkout
+        # degrades this service to a no-op rather than breaking the run.
+        engine = None
+        pure: dict = {}
+        try:
+            _ensure_scripts_on_path()
+            from ecto_bot.frozen_soil import SpiritObservation, find_blocking_spirits
+            from ecto_bot.res_rescue import (
+                Blocker,
+                Corpse,
+                RescueConfig,
+                RescueSnapshot,
+                ResRescue,
+            )
+
+            rescue_config = RescueConfig(
+                grace_ms=int(cfg.get("grace_ms", 45000)),
+                bail_timeout_ms=int(cfg.get("bail_timeout_ms", 120000)),
+                reflag_interval_ms=int(cfg.get("reflag_interval_ms", 10000)),
+                cheap_watch_ms=int(cfg.get("cheap_watch_ms", 15000)),
+                release_wait_ms=int(cfg.get("release_wait_ms", 30000)),
+                cheap_res_enabled=bool(cfg.get("cheap_res_enabled", False)),
+            )
+            engine = ResRescue(rescue_config)
+            pure = {
+                "SpiritObservation": SpiritObservation,
+                "find_blocking_spirits": find_blocking_spirits,
+                "Blocker": Blocker,
+                "Corpse": Corpse,
+                "RescueSnapshot": RescueSnapshot,
+            }
+        except Exception as exc:
+            self._debug(
+                f"ResRescueService: pure core unavailable "
+                f"({type(exc).__name__}: {exc}); service idle."
+            )
+
+        spirit_range = float(cfg.get("spirit_range", 2500.0))  # Range.Spirit
+        # walk-kill move/call throttle (ms) -- never spam action packets.
+        walk_throttle_ms = int(cfg.get("walk_throttle_ms", 1000))
+        rstate: dict[str, object] = {"walked": False, "last_log_key": None, "last_walk_ms": 0}
+
+        def _emit(decision, **extra) -> None:
+            if not decision.log_event:
+                return
+            key = (decision.phase, decision.action)
+            if rstate.get("last_log_key") == key:
+                return
+            rstate["last_log_key"] = key
+            payload = decision.as_dict()
+            payload.update(extra)
+            _res_rescue_log(decision.log_event, **payload)
+
+        def _force_res(Party, SkillBar, Agent, corpse_id: int, heroes) -> None:
+            """Cheap path (OFF by default, unverified while own player is dead):
+            unflag, then order the first alive res-capable hero to res the body."""
+            try:
+                Party.Heroes.UnflagAllHeroes()
+            except Exception:
+                pass
+            for hero_number, hero in enumerate(heroes, start=1):
+                hid = int(getattr(hero, "agent_id", 0) or 0)
+                if not hid or not Agent.IsValid(hid) or Agent.IsDead(hid):
+                    continue
+                try:
+                    bar = SkillBar.GetHeroSkillbar(hero_number) or []
+                except Exception:
+                    continue
+                for slot in range(1, 9):
+                    if _hero_slot_skill_id(bar, slot) in _RES_SKILL_SLOT_IDS:
+                        try:
+                            SkillBar.HeroUseSkill(int(corpse_id), slot, hero_number)
+                        except Exception:
+                            pass
+                        return
+
+        def _tick(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+            try:
+                if engine is None:
+                    return BehaviorTree.NodeState.RUNNING
+                from Py4GWCoreLib.Agent import Agent
+                from Py4GWCoreLib.AgentArray import AgentArray
+                from Py4GWCoreLib.Map import Map
+                from Py4GWCoreLib.Party import Party
+                from Py4GWCoreLib.Player import Player
+                from Py4GWCoreLib.Skillbar import SkillBar
+                from Py4GWCoreLib.enums_src.GameData_enums import Range
+                from Py4GWCoreLib.py4gwcorelib_src.Utils import Utils
+
+                # MAP-READY GATE: native agent reads during zone-in hard-crash Gw.exe.
+                if not Map.IsMapReady() or Map.IsMapLoading() or not Map.IsExplorable():
+                    node.blackboard["res_wait_active"] = False
+                    return BehaviorTree.NodeState.RUNNING
+
+                now = int(Utils.GetBaseTimestamp())
+                Corpse = pure["Corpse"]
+                Blocker = pure["Blocker"]
+                RescueSnapshot = pure["RescueSnapshot"]
+                SpiritObservation = pure["SpiritObservation"]
+                find_blocking_spirits = pure["find_blocking_spirits"]
+
+                # --- corpses (dead party members) + alive hero count --------- #
+                corpses = []
+                player_id = int(Player.GetAgentID() or 0)
+                if player_id and Agent.IsValid(player_id) and Agent.IsDead(player_id):
+                    px, py = Agent.GetXY(player_id)
+                    corpses.append(Corpse(player_id, float(px), float(py), True))
+                heroes = Party.GetHeroes() or []
+                alive_heroes = 0
+                for hero in heroes:
+                    hid = int(getattr(hero, "agent_id", 0) or 0)
+                    if not hid or not Agent.IsValid(hid):
+                        continue
+                    if Agent.IsDead(hid):
+                        hx, hy = Agent.GetXY(hid)
+                        corpses.append(Corpse(hid, float(hx), float(hy), False))
+                    else:
+                        alive_heroes += 1
+
+                corpse_pts = [(c.x, c.y) for c in corpses]
+
+                # --- enemy spirits + in-combat (live non-spirit near a corpse) - #
+                spirits = []
+                in_combat = False
+                earshot = float(Range.Earshot.value)
+                for raw_eid in (AgentArray.GetEnemyArray() or []):
+                    eid = int(raw_eid)
+                    if not Agent.IsValid(eid) or not Agent.IsAlive(eid):
+                        continue
+                    ex, ey = Agent.GetXY(eid)
+                    if Agent.IsSpirit(eid):
+                        spirits.append(
+                            SpiritObservation(
+                                eid,
+                                int(Agent.GetPlayerNumber(eid)),
+                                float(ex),
+                                float(ey),
+                                float(Agent.GetHealth(eid)),
+                                True,
+                            )
+                        )
+                    elif corpse_pts and not in_combat:
+                        for (cx, cy) in corpse_pts:
+                            if ((ex - cx) ** 2 + (ey - cy) ** 2) ** 0.5 <= earshot:
+                                in_combat = True
+                                break
+
+                blockers = [
+                    Blocker(b.agent_id, b.pos, b.distance, b.is_frozen_soil)
+                    for b in find_blocking_spirits(spirits, corpse_pts, radius=spirit_range)
+                ]
+
+                snap = RescueSnapshot(
+                    now_ms=now,
+                    corpses=tuple(corpses),
+                    blocking_spirits=tuple(blockers),
+                    alive_hero_count=alive_heroes,
+                    in_combat=in_combat,
+                )
+                decision = engine.decide(snap)
+                node.blackboard["res_wait_active"] = bool(decision.hold_route)
+
+                action = decision.action
+                if action == "idle":
+                    rstate["last_log_key"] = None
+                    rstate["walked"] = False
+                elif action == "flag_heroes" and decision.target_xy is not None:
+                    Party.Heroes.FlagAllHeroes(
+                        float(decision.target_xy[0]), float(decision.target_xy[1])
+                    )
+                    if decision.spirit_id:
+                        try:
+                            Player.CallTarget(int(decision.spirit_id))
+                        except Exception:
+                            pass
+                elif action == "walk_kill" and decision.target_xy is not None:
+                    rstate["walked"] = True
+                    if now - int(rstate.get("last_walk_ms", 0) or 0) >= walk_throttle_ms:
+                        rstate["last_walk_ms"] = now
+                        sid = int(decision.spirit_id or 0)
+                        if sid:
+                            try:
+                                Player.ChangeTarget(sid)
+                                Player.CallTarget(sid)
+                            except Exception:
+                                pass
+                        # Park the heroes at the body so they can res once the
+                        # player solos the spirit (else they trail the player
+                        # into the pack and nobody is positioned to res).
+                        if decision.hold_heroes_at is not None:
+                            try:
+                                Party.Heroes.FlagAllHeroes(
+                                    float(decision.hold_heroes_at[0]),
+                                    float(decision.hold_heroes_at[1]),
+                                )
+                            except Exception:
+                                pass
+                        # Raw Move (no pathfinding) -- fine for the squishy spirit
+                        # near where the party just fought; bail_timeout backstops a
+                        # stall if a far blocker sits behind line-of-sight. Upgrade
+                        # to AutoPathing if live runs show walk-kill stalling.
+                        Player.Move(
+                            float(decision.target_xy[0]), float(decision.target_xy[1])
+                        )
+                elif action == "force_res" and decision.corpse_id:
+                    _force_res(Party, SkillBar, Agent, int(decision.corpse_id), heroes)
+                elif action in ("unflag", "release", "bail"):
+                    try:
+                        Party.Heroes.UnflagAllHeroes()
+                    except Exception:
+                        pass
+                    if action in ("release", "bail"):
+                        rstate["walked"] = False
+
+                _emit(
+                    decision,
+                    corpses=len(corpses),
+                    blockers=len(blockers),
+                    alive_heroes=int(alive_heroes),
+                    in_combat=bool(in_combat),
+                    account=_safe_account_email(),
+                )
+                if log and decision.log_event:
+                    self._debug(
+                        f"ResRescue: {decision.phase}/{decision.action} ({decision.reason})"
+                    )
+                return BehaviorTree.NodeState.RUNNING
+            except Exception as exc:
+                try:
+                    _res_rescue_log("error", error=f"{type(exc).__name__}: {exc}")
+                except Exception:
+                    pass
+                try:
+                    node.blackboard["res_wait_active"] = False
+                except Exception:
+                    pass
+                return BehaviorTree.NodeState.RUNNING
+
+        return BehaviorTree(
+            BehaviorTree.ActionNode(
+                name="ResRescueService",
                 action_fn=_tick,
                 aftercast_ms=0,
             )

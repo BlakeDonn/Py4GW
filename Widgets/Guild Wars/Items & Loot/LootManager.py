@@ -45,6 +45,47 @@ CONFIG_FILE = os.path.join(script_directory, "Widgets", "Config", "loot_config.j
 MODELID_DROP_DATA_FILE = os.path.join(script_directory, "Widgets", "Data", "modelid_drop_data.json")
 RARITY_FILTER_DATA_FILE = os.path.join(script_directory, "Widgets", "Data", "rarity_filter_data.json")
 
+# --- Per-account loot profiles (FORK PATCH; tracked in notes/py4gw/fork-patches.md) ---
+# Otherwise the loot profile is GLOBAL: every multiboxed client loads + 2s-polls the same
+# loot_config.json / rarity_filter_data.json, so N boxes converge to one profile. These
+# accessors give each client its OWN files keyed by account email so per-box loot settings
+# stick. Until the account resolves (empty on the login screen) they fall back to the legacy
+# global file; a new account's files are seeded from the global so a box starts from the
+# current shared profile instead of all-off (which would silently stop looting).
+def _loot_account_slug() -> str:
+    try:
+        email = str(Player.GetAccountEmail() or "")
+    except Exception:
+        email = ""
+    return "".join(c if c.isalnum() else "_" for c in email)
+
+def _seed_loot_file_if_missing(per_path: str, global_path: str) -> None:
+    try:
+        if not os.path.exists(per_path) and os.path.exists(global_path):
+            os.makedirs(os.path.dirname(per_path), exist_ok=True)
+            with open(global_path, "r") as src:
+                data = src.read()
+            with open(per_path, "w") as dst:
+                dst.write(data)
+    except Exception:
+        pass
+
+def _loot_config_path() -> str:
+    slug = _loot_account_slug()
+    if not slug:
+        return CONFIG_FILE
+    per = os.path.join(script_directory, "Widgets", "Config", f"loot_config_{slug}.json")
+    _seed_loot_file_if_missing(per, CONFIG_FILE)
+    return per
+
+def _rarity_filter_path() -> str:
+    slug = _loot_account_slug()
+    if not slug:
+        return RARITY_FILTER_DATA_FILE
+    per = os.path.join(script_directory, "Widgets", "Data", f"rarity_filter_data_{slug}.json")
+    _seed_loot_file_if_missing(per, RARITY_FILTER_DATA_FILE)
+    return per
+
 # --- Nick cycle setup ---
 NICK_CYCLES_FILE = os.path.join(script_directory, "Widgets", "Data", "Nick_cycles.json")
 nick_cycles = []
@@ -79,9 +120,10 @@ def load_modelid_drop_data():
     return []
 
 def load_rarity_filter_data():
-    if os.path.exists(RARITY_FILTER_DATA_FILE):
+    path = _rarity_filter_path()
+    if os.path.exists(path):
         try:
-            with open(RARITY_FILTER_DATA_FILE, "r") as f:
+            with open(path, "r") as f:
                 data = json.load(f)
             #Py4GW.Console.Log("LootManager", "Loaded rarity_filter_data.json")
             return data
@@ -92,23 +134,25 @@ def load_rarity_filter_data():
     return {}
 
 def save_loot_config():
+    path = _loot_config_path()
     try:
-        os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
         # Save both loot_items and blacklist
         config_data = {
             "items": loot_items,
             "blacklist": list(loot_filter_singleton.GetBlacklist())
         }
-        with open(CONFIG_FILE, "w") as f:
+        with open(path, "w") as f:
             json.dump(config_data, f, indent=4)
         #Py4GW.Console.Log("LootManager", "Saved loot_config.json")
     except Exception as e:
         Py4GW.Console.Log("LootManager", f"Failed to save loot_config.json: {str(e)}", Console.MessageType.Error)
 
 def save_rarity_filter_data():
+    path = _rarity_filter_path()
     try:
-        os.makedirs(os.path.dirname(RARITY_FILTER_DATA_FILE), exist_ok=True)
-        with open(RARITY_FILTER_DATA_FILE, "w") as f:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
             json.dump({
                 "white": loot_filter_singleton.loot_whites,
                 "blue": loot_filter_singleton.loot_blues,
@@ -129,9 +173,10 @@ def load_loot_config():
     saved_items = {}
     saved_blacklist = []
     saved_dye_whitelist = []
-    if os.path.exists(CONFIG_FILE):
+    path = _loot_config_path()
+    if os.path.exists(path):
         try:
-            with open(CONFIG_FILE, "r") as f:
+            with open(path, "r") as f:
                 data = json.load(f)
                 # Handle both old format (just items) and new format (items + blacklist + dye_whitelist)
                 if isinstance(data, list):
@@ -145,7 +190,7 @@ def load_loot_config():
                     saved_blacklist = data.get("blacklist", [])
                     saved_dye_whitelist = data.get("dye_whitelist", [])
         except Exception as e:
-            Py4GW.Console.Log("LootManager", f"Failed to parse {CONFIG_FILE}: {e}", Console.MessageType.Error)
+            Py4GW.Console.Log("LootManager", f"Failed to parse {path}: {e}", Console.MessageType.Error)
 
     # 2) Clear the whitelist, blacklist, and dye whitelist
     loot_filter_singleton.ClearWhitelist()
@@ -354,10 +399,12 @@ def setup():
         if not loot_filter_singleton.GetDyeWhitelist():
             setup_dye_whitelist()
         
-        if os.path.exists(CONFIG_FILE):
-            last_config_timestamp = os.path.getmtime(CONFIG_FILE)
-        if os.path.exists(RARITY_FILTER_DATA_FILE):
-            last_rarity_timestamp = os.path.getmtime(RARITY_FILTER_DATA_FILE)
+        cfg_path = _loot_config_path()
+        if os.path.exists(cfg_path):
+            last_config_timestamp = os.path.getmtime(cfg_path)
+        rarity_path = _rarity_filter_path()
+        if os.path.exists(rarity_path):
+            last_rarity_timestamp = os.path.getmtime(rarity_path)
         initialized = True
 
 def setup_dye_whitelist():
@@ -918,17 +965,19 @@ def render():
     if current_time - last_config_check_time > 2.0:
         last_config_check_time = current_time
 
-        # Check loot_config.json
-        if os.path.exists(CONFIG_FILE):
-            new_timestamp = os.path.getmtime(CONFIG_FILE)
+        # Check loot_config.json (per-account)
+        cfg_path = _loot_config_path()
+        if os.path.exists(cfg_path):
+            new_timestamp = os.path.getmtime(cfg_path)
             if new_timestamp != last_config_timestamp:
                 Py4GW.Console.Log("LootManager", "Detected loot_config.json change, reloading...")
                 load_loot_config()
                 last_config_timestamp = new_timestamp
 
-        # Check rarity_filter_data.json
-        if os.path.exists(RARITY_FILTER_DATA_FILE):
-            new_rarity_timestamp = os.path.getmtime(RARITY_FILTER_DATA_FILE)
+        # Check rarity_filter_data.json (per-account)
+        rarity_path = _rarity_filter_path()
+        if os.path.exists(rarity_path):
+            new_rarity_timestamp = os.path.getmtime(rarity_path)
             if new_rarity_timestamp != last_rarity_timestamp:
                 Py4GW.Console.Log("LootManager", "Detected rarity_filter_data.json change, reloading...")
                 load_rarity_filter_settings()

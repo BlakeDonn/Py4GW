@@ -488,7 +488,7 @@ class Merchant:
             return
 
         merchant_item_list = GLOBAL_CACHE.Trading.Merchant.GetOfferedItems()
-        merchant_item_list = ItemArray.Filter.ByCondition(merchant_item_list, lambda item_id: GLOBAL_CACHE.Item.GetModelID(item_id) == 5899)
+        merchant_item_list = ItemArray.Filter.ByCondition(merchant_item_list, lambda item_id: GLOBAL_CACHE.Item.GetModelID(item_id) == ModelID.Identification_Kit.value)
 
         if len(merchant_item_list) == 0:
             ActionQueueManager().ResetQueue("MERCHANT")

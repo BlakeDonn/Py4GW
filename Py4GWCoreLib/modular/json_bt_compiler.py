@@ -16,6 +16,7 @@ CANONICAL_STEP_TYPES: tuple[str, ...] = (
     "inventory",
     "map",
     "party",
+    "presence_gate",
     "quest_gate",
     "route",
     "wait",
@@ -757,12 +758,212 @@ def _log_quest_gate(recipe_name: str, quest_id: int, state: str, target: str | N
         pass
 
 
+# Per-(recipe, model_id) re-tour ledger for presence gates. Module-level for the
+# same reason as _QUEST_GATE_BOUNCES: a gate-triggered jump rebuilds node closures
+# AND wipes the shared blackboard, so a per-node counter would reset every re-tour
+# and never converge. Entries self-expire (15 min); a passing gate clears its key.
+_PRESENCE_GATE_BOUNCES: dict[tuple[str, int], list[float]] = {}
+
+
+def _living_enemy_present(model_id: int, max_dist: float) -> bool:
+    """True if a LIVING (non-corpse) enemy with ``model_id`` is within range."""
+    if model_id <= 0:
+        return False
+    try:
+        from Py4GWCoreLib import Agent, AgentArray, Player
+
+        px, py = Player.GetXY()
+        enemies = AgentArray.GetEnemyArray()
+        enemies = AgentArray.Filter.ByDistance(enemies, (px, py), max_dist)
+        for agent_id in enemies:
+            if not Agent.IsLiving(int(agent_id)) or Agent.IsDead(int(agent_id)):
+                continue
+            if int(Agent.GetModelID(int(agent_id)) or 0) == int(model_id):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _named_gadget_present(gadget_key: str | None, max_dist: float) -> bool:
+    """True if the registered gadget ``gadget_key`` is present within range.
+
+    Uses the SAME registry definition + matcher the interact step uses to find
+    the gadget, so "the gate sees the chest" is identical to "the interact can
+    target the chest".
+    """
+    if not gadget_key:
+        return False
+    try:
+        from .domain.target_registry import get_named_agent_target
+
+        definition = get_named_agent_target("gadget", gadget_key)
+        if definition is None:
+            return False
+        from Py4GWCoreLib import AgentArray, Player
+
+        px, py = Player.GetXY()
+        gadgets = AgentArray.GetGadgetArray()
+        gadgets = AgentArray.Filter.ByDistance(gadgets, (px, py), max_dist)
+        for gadget_id in gadgets:
+            if _agent_matches_definition(int(gadget_id), definition):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _log_presence_gate(
+    recipe_name: str, model_id: int, gadget_key: str | None, state: str, target: str | None
+) -> None:
+    try:
+        from Py4GWCoreLib import Console
+        from Py4GWCoreLib import ConsoleLog
+
+        tail = f" -> re-tour to {target!r}" if target else ""
+        ConsoleLog(
+            str(recipe_name) or "Modular",
+            f"PresenceGate model_id={int(model_id)} gadget={gadget_key!r} state={state}{tail}.",
+            Console.MessageType.Info,
+        )
+    except Exception:
+        pass
+
+
+def _build_presence_gate(step: dict[str, Any], context: JsonBTCompilerContext) -> BehaviorTree:
+    """Hold-or-rewind gate keyed on live agent/gadget presence.
+
+    Schema::
+
+        {"type": "presence_gate", "model_id": 6983,
+         "gadget": "CHEST_OF_BURROWS", "range": 5000,
+         "if_absent": "boss tour",
+         "max_retries": 5, "settle_ms": 3000, "max_hold_ms": 300000}
+
+    Built for the Frostmaw boss room, where the end chest only spawns once the
+    boss (model 6983, "Frostmaw the Kinslayer") dies, and the kill takes a while.
+    A plain chest-presence check would read "chest not up yet" as "boss never
+    spawned" and re-tour mid-fight. Keying on the boss gives a three-way verdict:
+
+      1. ``gadget`` present  -> SUCCESS  (chest is up = boss dead; proceed/loot).
+      2. ``model_id`` ALIVE  -> RUNNING  (boss is being killed; just hold here).
+      3. boss seen then gone -> SUCCESS  (we watched it die; chest is imminent).
+      4. boss NEVER seen     -> after ``settle_ms``, write ``if_absent`` onto the
+                                shared blackboard (re-run the named "boss tour"
+                                step), capped at ``max_retries`` re-tours.
+
+    ``max_hold_ms`` is a safety valve so a boss that is alive-but-not-dying (e.g.
+    party stuck) can't hold the planner forever; the parallel wipe/res services
+    keep running underneath regardless. Every path is guarded -> a fault falls
+    through to SUCCESS so the gate can never crash the run or hard-stall it.
+    """
+    model_id = _int(step.get("model_id"), 0)
+    gadget_key = _optional_str(step.get("gadget"))
+    if_absent = _optional_str(step.get("if_absent"))
+    max_dist = _float(step.get("range", step.get("max_dist")), 5000.0)
+    max_retries = max(0, _int(step.get("max_retries"), 5))
+    settle_ms = max(0, _int(step.get("settle_ms"), 3000))
+    max_hold_ms = max(0, _int(step.get("max_hold_ms"), 300000))
+    log = _bool(step.get("log"), False)
+    recipe_name = context.recipe_name
+    ledger_key = (str(recipe_name), int(model_id))
+    state: dict[str, Any] = {"started_ms": None, "saw_target": False}
+
+    def _reset() -> None:
+        state["started_ms"] = None
+        state["saw_target"] = False
+
+    def _bounce_or_pass(node: BehaviorTree.Node, reason: str) -> BehaviorTree.NodeState:
+        import time as _time
+
+        now = _time.monotonic()
+        bounces = _PRESENCE_GATE_BOUNCES.setdefault(ledger_key, [])
+        bounces[:] = [t for t in bounces if now - t < 900.0]
+        bounces.append(now)
+        # Out of re-tours (or nothing to jump to) -> give up and fall through to
+        # the chest interact; the recipe's existing post-chest wait/loop is the
+        # final backstop. We never hard-FAIL here (mid-dungeon planner_failed
+        # recovery is heavier than just letting the lap's own timeout cycle it).
+        if not if_absent or len(bounces) > max_retries:
+            if log:
+                _log_presence_gate(recipe_name, model_id, gadget_key, f"{reason}:retries_exhausted", None)
+            _PRESENCE_GATE_BOUNCES.pop(ledger_key, None)
+            _reset()
+            return BehaviorTree.NodeState.SUCCESS
+        if log:
+            _log_presence_gate(
+                recipe_name, model_id, gadget_key,
+                f"{reason} (re-tour {len(bounces)}/{max_retries})", str(if_absent),
+            )
+        try:
+            node.blackboard[MODULAR_JUMP_REQUEST_KEY] = str(if_absent)
+        except Exception:
+            _reset()
+            return BehaviorTree.NodeState.SUCCESS
+        _reset()
+        return BehaviorTree.NodeState.SUCCESS  # runner consumes the jump post-tick
+
+    def _gate(node: BehaviorTree.Node) -> BehaviorTree.NodeState:
+        try:
+            import time as _time
+
+            now_ms = int(_time.monotonic() * 1000)
+            if state["started_ms"] is None:
+                state["started_ms"] = now_ms
+            elapsed = now_ms - int(state["started_ms"])
+
+            # 1) Chest up = definitive: boss is dead, proceed to loot.
+            if _named_gadget_present(gadget_key, max_dist):
+                _PRESENCE_GATE_BOUNCES.pop(ledger_key, None)
+                if log:
+                    _log_presence_gate(recipe_name, model_id, gadget_key, "chest_present:pass", None)
+                _reset()
+                return BehaviorTree.NodeState.SUCCESS
+
+            # 2) Boss alive = hold and wait it out (HeroAI is killing it).
+            if _living_enemy_present(model_id, max_dist):
+                state["saw_target"] = True
+                if max_hold_ms and elapsed >= max_hold_ms:
+                    if log:
+                        _log_presence_gate(recipe_name, model_id, gadget_key, "hold_timeout:pass", None)
+                    _reset()
+                    return BehaviorTree.NodeState.SUCCESS
+                return BehaviorTree.NodeState.RUNNING
+
+            # 3) Boss was seen alive, now gone (corpse/despawn) -> killed -> proceed.
+            if state["saw_target"]:
+                if elapsed >= settle_ms:
+                    if log:
+                        _log_presence_gate(recipe_name, model_id, gadget_key, "boss_killed:pass", None)
+                    _reset()
+                    return BehaviorTree.NodeState.SUCCESS
+                return BehaviorTree.NodeState.RUNNING
+
+            # 4) Boss never seen and no chest -> wait out settle, then re-tour.
+            if elapsed >= settle_ms:
+                return _bounce_or_pass(node, "boss_absent")
+            return BehaviorTree.NodeState.RUNNING
+
+        except Exception as exc:  # fail-open, never crash/hang the tree (house style)
+            _reset()
+            try:
+                _log_presence_gate(recipe_name, model_id, gadget_key, f"error:{type(exc).__name__}", None)
+            except Exception:
+                pass
+            return BehaviorTree.NodeState.SUCCESS
+
+    return BehaviorTree(
+        BehaviorTree.ActionNode(name=f"PresenceGate::{model_id or gadget_key}", action_fn=_gate)
+    )
+
+
 _BUILDERS: dict[str, StepBuilder] = {
     "behavior": _build_behavior,
     "interact": _build_interact,
     "inventory": _build_inventory,
     "map": _build_map,
     "party": _build_party,
+    "presence_gate": _build_presence_gate,
     "quest_gate": _build_quest_gate,
     "route": _build_route,
     "wait": _build_wait,

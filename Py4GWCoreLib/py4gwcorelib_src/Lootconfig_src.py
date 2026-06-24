@@ -807,6 +807,20 @@ class LootConfig:
             if self.IsBlacklisted(model_id):
                 continue
 
+            # --- Dye color filtering (before whitelists so model-whitelisted
+            #     dyes still respect the color gate) ---
+            if model_id == ModelID.Vial_Of_Dye.value and (self.dye_whitelist or self.dye_blacklist):
+                try:
+                    dye_color = Item.GetDyeColor(item_id)
+                except Exception:
+                    dye_color = -1
+                if self.dye_blacklist and dye_color in self.dye_blacklist:
+                    continue
+                if self.dye_whitelist:
+                    if dye_color in self.dye_whitelist:
+                        pick_up_array.append(agent_id)
+                    continue
+
             # --- Whitelists ---
             if self.IsItemIDWhitelisted(item_id):
                 pick_up_array.append(agent_id)

@@ -14,14 +14,21 @@ import PyImGui
 
 from Py4GWCoreLib import ActionQueueManager
 from Py4GWCoreLib import Agent
+from Py4GWCoreLib import AgentArray
 from Py4GWCoreLib import Console
 from Py4GWCoreLib import ConsoleLog
+from Py4GWCoreLib import GLOBAL_CACHE
 from Py4GWCoreLib import Inventory
 from Py4GWCoreLib import Item
 from Py4GWCoreLib import ItemArray
+from Py4GWCoreLib import LootConfig
 from Py4GWCoreLib import Map
 from Py4GWCoreLib import Party
 from Py4GWCoreLib import Player
+from Py4GWCoreLib import Range
+from Py4GWCoreLib import SPIRIT_BUFF_MAP
+from Py4GWCoreLib import SpiritModelID
+from Py4GWCoreLib import Utils
 from Py4GWCoreLib.botting_tree_src.ui import BottingTreeUIMovePathMixin
 from Py4GWCoreLib.modular import BTRecipeRunner
 from Py4GWCoreLib.modular import RecipeSpec
@@ -100,6 +107,31 @@ _INVENTORY_LOG_ENABLED = True
 _inv_log_last = 0.0
 _inv_prev_free = None   # None = unseeded (first ready frame emits trigger "start")
 _inv_prev_map = None
+
+# --- loot-miss ground snapshot (Track C; always-on, sibling of the inv sampler)
+# On each map transition the leaving instance (and its un-looted floor) vanishes,
+# so we hold a rolling in-instance ground snapshot and flush the LAST one as a
+# `left_area` event when the map id changes. Pure attribution + report live in
+# scripts/ecto_bot/loot_misses.py (python -m ecto_bot.loot_misses).
+_LOOT_LOG_ENABLED = True
+_loot_log_last = 0.0
+_loot_prev_map = None
+_loot_prev_snapshot = None   # last good in-instance ground snapshot (dict) or None
+_loot_seen_ids: set = set()  # distinct item agent ids seen in the CURRENT area
+
+# --- party-performance sampler (Party Analyzer; always-on sibling) -----------
+# Per ~1s tick, snapshot every party member THIS client controls (self + its own
+# heroes + henchmen): hp%/energy%/alive + which watched effects are present, plus
+# the party-owned spirits alive in the instance. Uptime = present/watched samples,
+# computed offline by scripts/ecto_bot/party_perf.py (python -m ecto_bot.party_perf).
+# Each multiboxed client self-reports its own members; the shared account-stamped
+# file aggregates the whole party. Watch-list defaults to Heroic Refrain and is
+# extensible via party_perf_watch.json ({"skills": ["Name", id, ...]}) in the log dir.
+_PARTY_PERF_LOG_ENABLED = True
+_pp_log_last = 0.0
+_pp_interval = 1.0           # seconds between samples (uptime fidelity vs file size)
+_pp_watch_names = ("Heroic_Refrain",)  # default effect watch-list (resolved by name)
+_pp_watch_ids = None         # resolved skill-id watch-list (lazy; None/[] = retry)
 
 # --- rich run telemetry (ADDITIVE; coexists with the state logger above) -----
 # Pure recorder lives in scripts/ecto_bot; this is the thin runtime adapter.
@@ -1342,6 +1374,410 @@ def _inventory_log_sample() -> None:
         pass
 
 
+def _capture_ground_snapshot(map_id: int) -> "dict | None":
+    """Enumerate every floor item with owner + distance + the looter's would-loot
+    verdicts. Returns a `from_map` snapshot dict, or None on any fault.
+
+    `loot_now` / `loot_far` mirror the headless looter's own filter call
+    (HeroAI/headless_tree.py:117) at Earshot / Compass, so they reflect exactly
+    what the bot would (and would not) grab -- the pure side disentangles owner vs
+    rarity vs range from these two flags plus the raw owner id.
+    """
+    try:
+        your_id = int(Player.GetAgentID() or 0)
+        px, py = Player.GetXY()
+    except Exception:
+        return None
+
+    try:
+        free = int(Inventory.GetFreeSlotCount())
+    except Exception:
+        free = None
+
+    # in_aggro proxy: any living foe within Earshot (the looter gates on aggro).
+    in_aggro = False
+    try:
+        foes = AgentArray.Filter.ByDistance(
+            AgentArray.GetEnemyArray(), (px, py), Range.Earshot.value
+        )
+        in_aggro = any(Agent.IsAlive(fid) for fid in foes)
+    except Exception:
+        pass
+
+    near: set = set()
+    far: set = set()
+    try:
+        near = set(LootConfig().GetfilteredLootArray(
+            Range.Earshot.value, multibox_loot=True, allow_unasigned_loot=False))
+    except Exception:
+        pass
+    try:
+        far = set(LootConfig().GetfilteredLootArray(
+            Range.Compass.value, multibox_loot=True, allow_unasigned_loot=False))
+    except Exception:
+        pass
+
+    try:
+        ground = AgentArray.GetItemArray() or []
+    except Exception:
+        ground = []
+    items: list = []
+    for aid in ground:
+        try:
+            ax, ay = Agent.GetXY(aid)
+            dist = Utils.Distance((px, py), (ax, ay))
+            owner = int(Agent.GetItemAgentOwnerID(aid))
+            item_data = Agent.GetItemAgentByID(aid)
+            model = int(Item.GetModelID(item_data.item_id)) if item_data else 0
+        except Exception:
+            continue
+        items.append({
+            "agent_id": int(aid),
+            "model": model,
+            "owner": owner,
+            "dist": round(float(dist), 1),
+            "loot_now": aid in near,
+            "loot_far": aid in far,
+        })
+
+    n_ground = len(items)
+    items.sort(key=lambda it: it["dist"])
+    return {
+        "from_map": int(map_id),
+        "free": free,
+        "in_aggro": in_aggro,
+        "your_id": your_id,
+        "n_ground": n_ground,
+        "all_ids": [it["agent_id"] for it in items],  # uncapped; for cumulative count
+        "items": items[:64],   # cap, nearest first
+    }
+
+
+def _loot_ground_snapshot() -> None:
+    """Track C: ground-loot snapshot -> loot_misses.jsonl (pickup-success audit).
+
+    The instance and its un-looted drops vanish the moment the map id changes, so
+    the leftovers must be read from the map we are LEAVING: we keep a rolling
+    in-instance snapshot and flush the last one as a `left_area` event on the
+    transition. ecto_bot.loot_misses attributes each leftover to a reason and
+    settles the owner_id question. Always-on like the inventory sampler; the
+    map-ready gate keeps native agent reads off the zone-in crash path. Never raises.
+    """
+    global _loot_log_last, _loot_prev_map, _loot_prev_snapshot, _loot_seen_ids
+    if not _LOOT_LOG_ENABLED:
+        return
+    now = time.time()
+    if (now - _loot_log_last) < 1.5:
+        return
+    _loot_log_last = now
+    try:
+        # MAP-READY GATE: native reads during zone-in hard-crash Gw.exe.
+        if not Map.IsMapReady() or Map.IsMapLoading():
+            return
+        mid = int(Map.GetMapID() or 0)
+    except Exception:
+        return
+
+    # Map changed -> the held snapshot was taken in the instance we just left;
+    # emit it as that area's leftovers, then re-seed in the new map.
+    if _loot_prev_map is not None and mid != _loot_prev_map and _loot_prev_snapshot:
+        record = dict(_loot_prev_snapshot)
+        record.pop("all_ids", None)
+        record["event"] = "left_area"
+        record["to_map"] = mid
+        record["dropped"] = len(_loot_seen_ids)  # distinct items ever on this floor
+        record["ts"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        record["ms"] = int(now * 1000)
+        record["run"] = ""
+        try:
+            record["account"] = str(Player.GetAccountEmail() or "")
+        except Exception:
+            pass
+        try:
+            if _runner is not None and _runner.is_running():
+                record["run"] = _run_ts
+        except Exception:
+            pass
+        try:
+            root = modular_logs_root()
+            os.makedirs(root, exist_ok=True)
+            with open(os.path.join(root, "loot_misses.jsonl"), "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record) + "\n")
+                fh.flush()
+                os.fsync(fh.fileno())
+        except Exception:
+            pass
+        _loot_prev_snapshot = None
+        _loot_seen_ids = set()
+
+    _loot_prev_map = mid
+
+    # Refresh the in-instance snapshot only while agents are safe to read.
+    try:
+        if not Map.IsExplorable():
+            return
+        snap = _capture_ground_snapshot(mid)
+        if snap is not None:
+            _loot_prev_snapshot = snap
+            _loot_seen_ids.update(snap.get("all_ids") or [])
+    except Exception:
+        return
+
+
+def _resolve_watch_ids() -> list:
+    """Resolve the effect watch-list to skill ids, ONCE per session.
+
+    Defaults to Heroic Refrain (resolved by name -- never hardcode the id; it is
+    3431, not a guessable literal). An optional ``party_perf_watch.json`` in the
+    log dir overrides the list: ``{"skills": ["Heroic_Refrain", 3431, ...]}`` --
+    string entries resolve by name, ints are taken as ids. Skill-name resolution
+    needs the game loaded, so we keep retrying until it yields a non-empty list.
+    """
+    global _pp_watch_ids
+    if _pp_watch_ids:
+        return _pp_watch_ids
+    names = list(_pp_watch_names)
+    extra_ids: list = []
+    try:
+        cfg_path = os.path.join(modular_logs_root(), "party_perf_watch.json")
+        if os.path.isfile(cfg_path):
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                cfg = json.load(fh)
+            items = cfg.get("skills") if isinstance(cfg, dict) else cfg
+            # A well-formed override REPLACES the defaults; a malformed or empty
+            # config is ignored so the watch-list never silently empties (which
+            # would drop Heroic Refrain tracking with no error).
+            if isinstance(items, list) and items:
+                names = []
+                for it in items:
+                    if isinstance(it, str):
+                        names.append(it)
+                    else:
+                        try:
+                            extra_ids.append(int(it))
+                        except (TypeError, ValueError):
+                            pass
+    except Exception:
+        pass
+
+    ids: list = []
+    for nm in names:
+        try:
+            sid = int(GLOBAL_CACHE.Skill.GetID(nm) or 0)
+        except Exception:
+            sid = 0
+        if sid:
+            ids.append(sid)
+    ids.extend(extra_ids)
+
+    seen: set = set()
+    deduped = [s for s in ids if not (s in seen or seen.add(s))]
+    if deduped:
+        _pp_watch_ids = deduped   # cache only once non-empty (skills were loaded)
+    return deduped
+
+
+def _pp_pct(cur, maximum) -> "float | None":
+    """Normalize a (current, max) reading to a 0..1 fraction.
+
+    ``current`` is expected to already be 0..1 (Agent.GetHealth/GetEnergy); if it
+    instead arrives as an absolute value (> 1.5) we divide by ``maximum``. Returns
+    None when unreadable.
+    """
+    try:
+        c = float(cur)
+    except (TypeError, ValueError):
+        return None
+    if c < 0:
+        return None
+    if c > 1.5:   # looks absolute -> normalize by max
+        try:
+            m = float(maximum)
+        except (TypeError, ValueError):
+            return None
+        if m <= 0:
+            return None
+        c = c / m
+    return round(max(0.0, min(1.0, c)), 4)
+
+
+def _pp_add_member(out: list, agent_id: int, kind: str, account: str, watch: list) -> None:
+    """Append one member's snapshot: hp%/energy%/max/alive + watched effects present.
+
+    Energy is readable for self + own heroes (probably henchmen); a member whose
+    max-energy reads 0 is treated as energy-unreadable (``energy_pct = null``) and
+    excluded from energy stats downstream (tracked as coverage < 1.0).
+    """
+    try:
+        name = str(Agent.GetNameByID(agent_id) or "")
+    except Exception:
+        name = ""
+    try:
+        max_hp = int(Agent.GetMaxHealth(agent_id) or 0)
+    except Exception:
+        max_hp = 0
+    try:
+        hp = _pp_pct(Agent.GetHealth(agent_id), max_hp)
+    except Exception:
+        hp = None
+    try:
+        max_e = int(Agent.GetMaxEnergy(agent_id) or 0)
+    except Exception:
+        max_e = 0
+    energy = None
+    if max_e > 0:
+        try:
+            energy = _pp_pct(Agent.GetEnergy(agent_id), max_e)
+        except Exception:
+            energy = None
+    try:
+        alive = bool(Agent.IsAlive(agent_id))
+    except Exception:
+        alive = True
+    effects: list = []
+    for sid in watch:
+        try:
+            if GLOBAL_CACHE.Effects.HasEffect(agent_id, sid):
+                effects.append(sid)
+        except Exception:
+            pass
+    out.append({
+        "name": name,
+        "kind": kind,
+        "owner_account": account,
+        "agent_id": int(agent_id),
+        "hp_pct": hp,
+        "energy_pct": energy,
+        "max_hp": max_hp or None,
+        "max_energy": max_e or None,
+        "alive": alive,
+        "effects": effects,
+    })
+
+
+def _party_perf_sample() -> None:
+    """Party Analyzer: per-party-member hp%/energy%/watched-effect presence +
+    party-owned spirit presence -> party_perf.jsonl, one line per ~1s tick.
+
+    Always-on sibling of the inventory/loot samplers. Map-ready gated (native
+    reads during zone-in hard-crash Gw.exe) and throttled; never raises.
+    """
+    global _pp_log_last
+    if not _PARTY_PERF_LOG_ENABLED:
+        return
+    now = time.time()
+    if (now - _pp_log_last) < _pp_interval:
+        return
+    _pp_log_last = now
+    try:
+        # MAP-READY GATE: native reads during zone-in hard-crash Gw.exe.
+        if not Map.IsMapReady() or Map.IsMapLoading():
+            return
+        mid = int(Map.GetMapID() or 0)
+        my_id = int(Player.GetAgentID() or 0)
+    except Exception:
+        return
+    if my_id <= 0:
+        return
+
+    watch = _resolve_watch_ids()
+    try:
+        account = str(Player.GetAccountEmail() or "")
+    except Exception:
+        account = ""
+
+    # Members THIS client controls: self + my heroes + henchmen.
+    members: list = []
+    _pp_add_member(members, my_id, "player", account, watch)
+
+    try:
+        my_login = int(Party.Players.GetLoginNumberByAgentID(my_id) or 0)
+    except Exception:
+        my_login = 0
+    try:
+        for h in Party.GetHeroes() or []:
+            try:
+                if int(getattr(h, "owner_player_id", 0) or 0) != my_login:
+                    continue
+                hid = int(getattr(h, "agent_id", 0) or 0)
+            except Exception:
+                continue
+            if hid > 0:
+                _pp_add_member(members, hid, "hero", account, watch)
+    except Exception:
+        pass
+    try:
+        for hen in Party.GetHenchmen() or []:
+            try:
+                hid = int(getattr(hen, "agent_id", 0) or 0)
+            except Exception:
+                continue
+            if hid > 0:
+                _pp_add_member(members, hid, "henchman", account, watch)
+    except Exception:
+        pass
+
+    if not members:
+        return
+
+    # Party-owned spirits alive in the instance (owner is one of my members; an
+    # owner of 0 = unknown caster, kept so single-account farms aren't blanked).
+    spirits: list = []
+    party_ids = {m["agent_id"] for m in members}
+    try:
+        for sid in AgentArray.GetSpiritPetArray() or []:
+            try:
+                if not Agent.IsSpirit(sid) or not Agent.IsAlive(sid):
+                    continue
+                model = int(Agent.GetPlayerNumber(sid) or 0)
+                if model not in SpiritModelID._value2member_map_:
+                    continue
+                owner = int(Agent.GetOwnerID(sid) or 0)
+                if owner != 0 and owner not in party_ids:
+                    continue   # enemy / another party's spirit
+                try:
+                    skill_id = int(SPIRIT_BUFF_MAP.get(SpiritModelID(model)) or 0)
+                except Exception:
+                    skill_id = 0
+                spirits.append({
+                    "model_id": model,
+                    "skill_id": skill_id or None,
+                    "agent_id": int(sid),
+                    "owner_id": owner,
+                })
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    record: dict = {
+        "event": "party_perf",
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "ms": int(now * 1000),
+        "account": account,
+        "run": "",
+        "map_id": mid,
+        "watch": list(watch),
+        "members": members,
+        "spirits": spirits,
+    }
+    try:
+        if _runner is not None and _runner.is_running():
+            record["run"] = _run_ts
+    except Exception:
+        pass
+
+    try:
+        root = modular_logs_root()
+        os.makedirs(root, exist_ok=True)
+        with open(os.path.join(root, "party_perf.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(record) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+    except Exception:
+        pass
+
+
 def _emit_run_manifest(relative_path: str, start_step_index: int, loop: bool) -> None:
     """One-line run manifest -> run_manifest.jsonl (Track A).
 
@@ -2256,6 +2692,8 @@ def _main_impl() -> None:
     _quest_log_sample()
     _position_log_sample()
     _inventory_log_sample()
+    _loot_ground_snapshot()
+    _party_perf_sample()
     running_now = _runner is not None and _runner.is_running()
     if running_now:
         try:

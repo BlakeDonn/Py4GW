@@ -56,6 +56,7 @@
     {"type": "route", "name": "yotun to door", "points": [[4362, -14108], [6677, -14882], [7753, -14333], [9047, -14931]], "mode": "move"},
     {"type": "route", "name": "boss tour", "points": [[15088, -14850], [13309, -17431], [18185, -16267], [15325, -15016]], "mode": "kill", "until_clear": true},
     {"type": "route", "name": "To Chest Of Burrows", "points": [[15675, -16330]], "mode": "kill"},
+    {"type": "presence_gate", "name": "Boss gate (wait for kill / re-tour if no chest)", "model_id": 6983, "gadget": "CHEST_OF_BURROWS", "range": 5000, "if_absent": "boss tour", "max_retries": 5, "settle_ms": 3000, "max_hold_ms": 300000, "log": true},
     {"type": "interact", "name": "Interact Chest of Burrows", "gadget": "CHEST_OF_BURROWS", "point": [15514, -16373], "target": "gadget"},
     {"type": "interact", "gadget": "CHEST_OF_BURROWS", "target": "gadget"},
     {"type": "interact", "gadget": "CHEST_OF_BURROWS", "target": "gadget"},

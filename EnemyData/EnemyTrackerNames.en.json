@@ -283,6 +283,9 @@
     "enc:\\\\x1215\\\\x934D\\\\x0661": [
       "White Mantle Savant"
     ],
+    "enc:\\\\x1216\\\\x841F\\\\x4A6A": [
+      "White Mantle Abbot"
+    ],
     "enc:\\\\x1217\\\\x81E3\\\\x9199\\\\x58F8": [
       "White Mantle Priest"
     ],
@@ -327,6 +330,12 @@
     ],
     "enc:\\\\x1252\\\\xF59C\\\\xF0CA\\\\x246D": [
       "Jade Bow"
+    ],
+    "enc:\\\\x129B\\\\xFEDB\\\\x9FCC\\\\x6018": [
+      "Thorn Stalker"
+    ],
+    "enc:\\\\x12A4\\\\x91DE\\\\xA2E5\\\\x4108": [
+      "Jungle Troll"
     ],
     "enc:\\\\x12A7\\\\xF511\\\\xCDD1\\\\x22D3": [
       "Obsidian Behemoth"
@@ -1789,6 +1798,9 @@
     "enc:\\\\x4709\\\\xF708\\\\x58C0": [
       "Shackled Spirit"
     ],
+    "enc:\\\\x4796\\\\x872A\\\\xF68D\\\\x0F5B": [
+      "Corrupted Zunraa"
+    ],
     "enc:\\\\x479F\\\\x8E79\\\\xB941\\\\x7658": [
       "Yorrt Strongjaw"
     ],
@@ -2092,14 +2104,23 @@
     "enc:\\\\x8101\\\\x08B9\\\\xEA3C\\\\xCF2C\\\\x55E0": [
       "Whistling Thornbrush"
     ],
+    "enc:\\\\x8101\\\\x08C0\\\\xC257\\\\x935A\\\\x31E5": [
+      "Corsair Wizard"
+    ],
     "enc:\\\\x8101\\\\x08C1\\\\xCFAE\\\\xEEDE\\\\x0468": [
       "Corsair Blackhand"
+    ],
+    "enc:\\\\x8101\\\\x08C2\\\\xA27F\\\\x212B": [
+      "Corsair Cook"
     ],
     "enc:\\\\x8101\\\\x08C3\\\\xABD1\\\\xB665\\\\x289E": [
       "Corsair Commandant"
     ],
     "enc:\\\\x8101\\\\x08C4\\\\xD5F9\\\\xFBEF\\\\x718F": [
       "Corsair Bosun"
+    ],
+    "enc:\\\\x8101\\\\x08C6\\\\x9EB5\\\\x8938\\\\x5373": [
+      "Corsair Raider"
     ],
     "enc:\\\\x8101\\\\x08C7\\\\xD747\\\\x5C9A": [
       "Corsair Berserker"
@@ -2244,6 +2265,9 @@
     ],
     "enc:\\\\x8101\\\\x1201\\\\xBAE9\\\\xEED9\\\\x6B26": [
       "Brokk Ripsnort"
+    ],
+    "enc:\\\\x8101\\\\x1365\\\\xF815\\\\x3378": [
+      "Erulai the Inimical"
     ],
     "enc:\\\\x8101\\\\x150A\\\\x9F66\\\\x3D24": [
       "Champion Puran"
@@ -2437,11 +2461,17 @@
     "enc:\\\\x8101\\\\x204A\\\\xEC57\\\\xE6ED\\\\x10FB": [
       "Despair Titan"
     ],
+    "enc:\\\\x8101\\\\x2105\\\\x9CB4\\\\x8204\\\\x7CA8": [
+      "Rinkhal Monitor"
+    ],
     "enc:\\\\x8101\\\\x2108\\\\xE960\\\\xC189\\\\x03CD": [
       "Skree Talon"
     ],
     "enc:\\\\x8101\\\\x210A\\\\xB2B6\\\\xCD9C\\\\x054C": [
       "Skree Warbler"
+    ],
+    "enc:\\\\x8101\\\\x210B\\\\x95DD\\\\xBECE\\\\x1830": [
+      "Skale Blighter"
     ],
     "enc:\\\\x8101\\\\x210C\\\\x95BE\\\\x3A6E": [
       "Ridgeback Skale"
@@ -2449,8 +2479,14 @@
     "enc:\\\\x8101\\\\x210D\\\\x8FF4\\\\xF02B\\\\x6725": [
       "Skale Lasher"
     ],
+    "enc:\\\\x8101\\\\x210E\\\\xE974\\\\xB43C\\\\x1A4F": [
+      "Frigid Skale"
+    ],
     "enc:\\\\x8101\\\\x210F\\\\xD5A1\\\\xB598\\\\x577E": [
       "Juvenile Bladed Termite"
+    ],
+    "enc:\\\\x8101\\\\x2111\\\\x9100\\\\x49AE": [
+      "Grub Lance"
     ],
     "enc:\\\\x8101\\\\x2112\\\\xAE1A\\\\xA228\\\\x5B85": [
       "Bladed Termite"
@@ -2508,6 +2544,9 @@
     ],
     "enc:\\\\x8101\\\\x3819\\\\xB670\\\\x724A": [
       "Wounded Corsair"
+    ],
+    "enc:\\\\x8101\\\\x3855\\\\xE2C4\\\\xB01C\\\\x370B": [
+      "Istani Cultist"
     ],
     "enc:\\\\x8101\\\\x38EC\\\\xD08B\\\\x8C46\\\\x2EB7": [
       "The Darkness"
@@ -2689,14 +2728,32 @@
     "enc:\\\\x8101\\\\x46AB\\\\xB705\\\\x0EB7": [
       "Steelfang Drake"
     ],
+    "enc:\\\\x8101\\\\x46CA\\\\x855F\\\\x9680\\\\x6FE8": [
+      "Commander Werishakul"
+    ],
     "enc:\\\\x8101\\\\x46CC\\\\xFF84\\\\xE7D6\\\\x4273": [
       "Midshipman Bennis"
+    ],
+    "enc:\\\\x8101\\\\x46CD\\\\xF56D\\\\x9E23\\\\x6A40": [
+      "Corsair Seer"
+    ],
+    "enc:\\\\x8101\\\\x46CE\\\\x84D5\\\\xE419\\\\x6BF6": [
+      "Corsair Flogger"
+    ],
+    "enc:\\\\x8101\\\\x46CF\\\\x89BA\\\\x918D\\\\x2373": [
+      "Corsair Reef Finder"
     ],
     "enc:\\\\x8101\\\\x46D0\\\\xEC0A\\\\x942A\\\\x041A": [
       "Corsair Mage"
     ],
+    "enc:\\\\x8101\\\\x46D2\\\\xFF8A\\\\xEAD3\\\\x29A8": [
+      "Corsair Medic"
+    ],
     "enc:\\\\x8101\\\\x46D3\\\\xC879\\\\xBD02\\\\x7FCA": [
       "Corsair Healer"
+    ],
+    "enc:\\\\x8101\\\\x46D4\\\\xF868\\\\xA9F8\\\\x7D41": [
+      "Corsair Thug"
     ],
     "enc:\\\\x8101\\\\x46D5\\\\xFD6E\\\\x90AC\\\\x034E": [
       "Corsair Buccaneer"
@@ -2706,6 +2763,9 @@
     ],
     "enc:\\\\x8101\\\\x46D8\\\\xD6CB\\\\xF813\\\\x43DB": [
       "Corsair Spotter"
+    ],
+    "enc:\\\\x8101\\\\x46E1\\\\xCF17\\\\x91C5\\\\x1CD4": [
+      "Corsair Marauder"
     ],
     "enc:\\\\x8101\\\\x46E2\\\\x9C0C\\\\xA2CC\\\\x4592": [
       "Corsair Captain"
@@ -2755,6 +2815,9 @@
     "enc:\\\\x8101\\\\x473A\\\\xFF97\\\\x44BF": [
       "Spirit of Fury"
     ],
+    "enc:\\\\x8101\\\\x479C\\\\xD355\\\\xE1C0\\\\x526E": [
+      "Keshel the Voracious"
+    ],
     "enc:\\\\x8101\\\\x47A2\\\\xA4A9\\\\xC09E\\\\x3F8F": [
       "Chineh Soaring Light"
     ],
@@ -2763,6 +2826,9 @@
     ],
     "enc:\\\\x8101\\\\x47A7\\\\x8457\\\\xEEC0\\\\x5E50": [
       "Suneh Stormbringer"
+    ],
+    "enc:\\\\x8101\\\\x47AD\\\\xD44D\\\\xE4FE\\\\x3B94": [
+      "Bloodback Morrob"
     ],
     "enc:\\\\x8101\\\\x491C\\\\xE2ED\\\\xCD02\\\\x2998": [
       "Skree Talon"
@@ -2923,11 +2989,23 @@
     "enc:\\\\x8101\\\\x5239\\\\x9FAF\\\\x846B\\\\x5B7B": [
       "Mandragor Terror"
     ],
+    "enc:\\\\x8101\\\\x523B\\\\xA706\\\\xEA9C\\\\x7B37": [
+      "Ajamduk, Hunter of the Sands"
+    ],
     "enc:\\\\x8101\\\\x523C\\\\xD541\\\\xFFBF\\\\x3B6A": [
       "Tarom Rockbreaker"
     ],
+    "enc:\\\\x8101\\\\x523D\\\\xB395\\\\x811A\\\\x0560": [
+      "Mandragor Imp"
+    ],
     "enc:\\\\x8101\\\\x523F\\\\xEB9F\\\\xADF3\\\\x32FD": [
       "Mandragor Imp"
+    ],
+    "enc:\\\\x8101\\\\x5240\\\\xC017\\\\xFDBE\\\\x4918": [
+      "Stoneflesh Mandragor"
+    ],
+    "enc:\\\\x8101\\\\x5242\\\\xD7C2\\\\x83B8\\\\x44D6": [
+      "Mandragor Slither"
     ],
     "enc:\\\\x8101\\\\x5244\\\\xEC01\\\\xE989\\\\x08B5": [
       "Mandragor Slither"
@@ -3084,6 +3162,18 @@
     ],
     "enc:\\\\x8101\\\\x5E79\\\\xF1B1\\\\xFF88\\\\x26D1": [
       "Madness Titan"
+    ],
+    "enc:\\\\x8101\\\\x6333\\\\x9BC3\\\\x877B\\\\x383C": [
+      "Scythe of Chaos"
+    ],
+    "enc:\\\\x8101\\\\x6334\\\\xF6BF\\\\xECD5\\\\x7FBD": [
+      "Wrathful Storm"
+    ],
+    "enc:\\\\x8101\\\\x6335\\\\xE94F\\\\xEEAA\\\\x45CD": [
+      "Torment Claw"
+    ],
+    "enc:\\\\x8101\\\\x6336\\\\x95EC\\\\xD18B\\\\x53DC": [
+      "Grasp of Insanity"
     ],
     "enc:\\\\x8101\\\\x6755\\\\xABA0\\\\xF852\\\\x7177": [
       "Herald of Nightmares"
